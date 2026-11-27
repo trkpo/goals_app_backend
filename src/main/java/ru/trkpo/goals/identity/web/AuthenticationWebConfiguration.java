@@ -13,18 +13,22 @@ import org.springframework.web.servlet.handler.MappedInterceptor;
 import ru.trkpo.goals.common.error.ApiException;
 import ru.trkpo.goals.common.error.ErrorCode;
 import ru.trkpo.goals.identity.service.AccessTokens;
+import ru.trkpo.goals.identity.service.Sessions;
 
 @Configuration(proxyBeanMethods = false)
 public class AuthenticationWebConfiguration {
 
   public static final String AUTHENTICATED_USER = "ru.trkpo.goals.auth.userId";
+  public static final String AUTHENTICATED_SESSION = "ru.trkpo.goals.auth.sessionId";
 
   @Bean
-  MappedInterceptor bearerAuthentication(AccessTokens tokens) {
-    return new MappedInterceptor(new String[] {"/api/v1/**"}, new BearerAuthentication(tokens));
+  MappedInterceptor bearerAuthentication(AccessTokens tokens, Sessions sessions) {
+    return new MappedInterceptor(
+        new String[] {"/api/v1/**"}, new BearerAuthentication(tokens, sessions));
   }
 
-  private record BearerAuthentication(AccessTokens tokens) implements HandlerInterceptor {
+  private record BearerAuthentication(AccessTokens tokens, Sessions sessions)
+      implements HandlerInterceptor {
 
     private static final String BEARER = "Bearer ";
 
@@ -60,8 +64,11 @@ public class AuthenticationWebConfiguration {
             || !authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
           throw new ApiException(ErrorCode.UNAUTHORIZED);
         }
-        request.setAttribute(
-            AUTHENTICATED_USER, tokens.authenticate(authorization.substring(BEARER.length())));
+        AccessTokens.Claims claims =
+            tokens.authenticateClaims(authorization.substring(BEARER.length()));
+        sessions.requireActive(claims.userId(), claims.sessionId());
+        request.setAttribute(AUTHENTICATED_USER, claims.userId());
+        request.setAttribute(AUTHENTICATED_SESSION, claims.sessionId());
         return true;
       } catch (ApiException exception) {
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");

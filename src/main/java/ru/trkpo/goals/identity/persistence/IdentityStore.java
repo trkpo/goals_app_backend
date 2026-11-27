@@ -47,6 +47,70 @@ public class IdentityStore {
         .optional();
   }
 
+  public Optional<Credentials> lockCredentials(UUID userId) {
+    return db.sql(
+            """
+            select id, email, email_confirmed_at, created_at, password_hash
+            from identity.users
+            where id = :id and deleted_at is null and email_confirmed_at is not null
+            for update
+            """)
+        .param("id", userId)
+        .query((rs, row) -> new Credentials(identity(rs), rs.getString("password_hash")))
+        .optional();
+  }
+
+  public void updatePassword(UUID userId, String passwordHash) {
+    db.sql(
+            """
+            update identity.users
+            set password_hash = :hash, version = version + 1, updated_at = now()
+            where id = :id and deleted_at is null
+            """)
+        .param("hash", passwordHash)
+        .param("id", userId)
+        .update();
+  }
+
+  public boolean isActiveSession(UUID userId, UUID sessionId) {
+    return db.sql(
+            """
+            select exists (
+                select 1
+                from identity.sessions
+                where id = :id and user_id = :userId
+                  and revoked_at is null and expires_at > clock_timestamp()
+            )
+            """)
+        .param("id", sessionId)
+        .param("userId", userId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  public int revokeOtherSessions(UUID userId, UUID keepSessionId) {
+    return db.sql(
+            """
+            update identity.sessions
+            set revoked_at = now(), updated_at = now()
+            where user_id = :userId and id <> :keepSessionId and revoked_at is null
+            """)
+        .param("userId", userId)
+        .param("keepSessionId", keepSessionId)
+        .update();
+  }
+
+  public int revokeAllSessions(UUID userId) {
+    return db.sql(
+            """
+            update identity.sessions
+            set revoked_at = now(), updated_at = now()
+            where user_id = :userId and revoked_at is null
+            """)
+        .param("userId", userId)
+        .update();
+  }
+
   public Optional<RefreshSession> lockActiveSession(String hash) {
     return db.sql(
             """

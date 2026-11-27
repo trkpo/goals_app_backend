@@ -9,6 +9,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,8 +51,9 @@ public class Sessions {
     var credentials = authenticate(email, password);
     UUID userId = credentials.identity().id();
     String refresh = newRefreshToken();
-    store.createSession(userId, hash(refresh), REFRESH_TTL);
-    return new Login(credentials.identity(), new Grant(accessTokens.issue(userId), refresh));
+    UUID sessionId = store.createSession(userId, hash(refresh), REFRESH_TTL);
+    return new Login(
+        credentials.identity(), new Grant(accessTokens.issue(userId, sessionId), refresh));
   }
 
   private IdentityStore.Credentials authenticate(String email, String password) {
@@ -89,7 +91,7 @@ public class Sessions {
     String replacement = newRefreshToken();
     UUID replacementId = store.createSession(previous.userId(), hash(replacement), REFRESH_TTL);
     store.markReplaced(previous.id(), replacementId);
-    return new Grant(accessTokens.issue(previous.userId()), replacement);
+    return new Grant(accessTokens.issue(previous.userId(), replacementId), replacement);
   }
 
   @Transactional(readOnly = true)
@@ -97,6 +99,36 @@ public class Sessions {
     return store
         .findConfirmedIdentity(id)
         .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
+  }
+
+  /**
+   * Проверяет, что пользователь существует и, если access-токен привязан к сеансу, что сеанс не
+   * отозван. Токены без {@code sid} поддерживаются для совместимости.
+   */
+  @Transactional(readOnly = true)
+  public void requireActive(UUID userId, @Nullable UUID sessionId) {
+    currentIdentity(userId);
+    requireActiveSession(userId, sessionId);
+  }
+
+  /**
+   * Отзывает все сеансы пользователя, кроме текущего. Если текущий сеанс неизвестен, отзываются все
+   * сеансы.
+   *
+   * @return количество отозванных сеансов
+   */
+  @Transactional
+  public int revokeOtherSessions(UUID userId, @Nullable UUID sessionId) {
+    if (sessionId == null) {
+      return store.revokeAllSessions(userId);
+    }
+    return store.revokeOtherSessions(userId, sessionId);
+  }
+
+  private void requireActiveSession(UUID userId, @Nullable UUID sessionId) {
+    if (sessionId != null && !store.isActiveSession(userId, sessionId)) {
+      throw new ApiException(ErrorCode.UNAUTHORIZED);
+    }
   }
 
   private String newRefreshToken() {
