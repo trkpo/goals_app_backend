@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -170,6 +171,44 @@ class GoalsController {
           var goal = goals.updateStatus(goalId, userId, input.status(), reflectionOf(input));
           return ResponseEntity.ok().eTag(etag(goal.version())).body(StatusResponse.from(goal));
         });
+  }
+
+  @DeleteMapping(path = "/{goalId}", consumes = MediaType.APPLICATION_JSON_VALUE)
+  ResponseEntity<byte[]> delete(
+      @PathVariable UUID goalId,
+      @RequestAttribute(AuthenticationWebConfiguration.AUTHENTICATED_USER) UUID userId,
+      @RequestBody(required = false) byte[] body,
+      HttpServletRequest request) {
+    return idempotency.executeHttp(
+        userId,
+        request,
+        "/api/v1/goals/" + goalId,
+        body,
+        () -> {
+          validateDelete(readDelete(body));
+          goals.delete(goalId, userId);
+          return ResponseEntity.noContent().build();
+        });
+  }
+
+  private DeleteGoalRequest readDelete(byte[] body) {
+    try {
+      var tree = json.readTree(body == null ? new byte[0] : body);
+      if (!tree.isObject()) {
+        throw new ApiException(ErrorCode.CONFIRM_REQUIRED);
+      }
+      return json.readValue(body, DeleteGoalRequest.class);
+    } catch (ApiException exception) {
+      throw exception;
+    } catch (RuntimeException exception) {
+      throw new ApiException(ErrorCode.CONFIRM_REQUIRED);
+    }
+  }
+
+  private static void validateDelete(DeleteGoalRequest input) {
+    if (!Boolean.TRUE.equals(input.confirm())) {
+      throw new ApiException(ErrorCode.CONFIRM_REQUIRED);
+    }
   }
 
   private StatusUpdateRequest readStatus(byte[] body) {
@@ -392,6 +431,9 @@ class GoalsController {
       String pathText,
       String expectedResult,
       Instant plannedEndAt) {}
+
+  @JsonNaming(SnakeCaseStrategy.class)
+  record DeleteGoalRequest(Boolean confirm) {}
 
   @JsonNaming(SnakeCaseStrategy.class)
   record StatusUpdateRequest(String status, ReflectionInput reflection) {}

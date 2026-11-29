@@ -92,5 +92,12 @@ public class GoalsService {
     return store.findView(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
   }
 
+  @Transactional
+  public void delete(UUID goalId, UUID userId) {
+    store.lock(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    store.insertDeletionSignals(goalId);
+    store.delete(goalId);
+  }
+
   public record UpdateOutcome(GoalView goal, Long conflictVersion) {}
 }
