@@ -25,6 +25,7 @@ import ru.trkpo.goals.common.error.ErrorResponse;
 import ru.trkpo.goals.common.idempotency.Idempotency;
 import ru.trkpo.goals.common.web.RequestId;
 import ru.trkpo.goals.goals.domain.GoalCreate;
+import ru.trkpo.goals.goals.domain.GoalReflection;
 import ru.trkpo.goals.goals.domain.GoalSummary;
 import ru.trkpo.goals.goals.domain.GoalUpdate;
 import ru.trkpo.goals.goals.domain.GoalView;
@@ -39,6 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
 class GoalsController {
 
   private static final Set<String> VALID_STATUSES = Set.of("draft", "active", "completed");
+  private static final Set<String> REFLECTION_RESULTS = Set.of("came_true", "partially", "failed");
   private static final List<String> UPDATE_FIELDS =
       List.of("title", "goal_text", "path_text", "planned_end_at", "expected_result");
 
@@ -149,6 +151,82 @@ class GoalsController {
           var goal = outcome.goal();
           return ResponseEntity.ok().eTag(etag(goal.version())).body(GoalResponse.from(goal));
         });
+  }
+
+  @PatchMapping(path = "/{goalId}/status", consumes = MediaType.APPLICATION_JSON_VALUE)
+  ResponseEntity<byte[]> updateStatus(
+      @PathVariable UUID goalId,
+      @RequestAttribute(AuthenticationWebConfiguration.AUTHENTICATED_USER) UUID userId,
+      @RequestBody(required = false) byte[] body,
+      HttpServletRequest request) {
+    return idempotency.executeHttp(
+        userId,
+        request,
+        "/api/v1/goals/" + goalId + "/status",
+        body,
+        () -> {
+          var input = readStatus(body);
+          validateStatus(input);
+          var goal = goals.updateStatus(goalId, userId, input.status(), reflectionOf(input));
+          return ResponseEntity.ok().eTag(etag(goal.version())).body(StatusResponse.from(goal));
+        });
+  }
+
+  private StatusUpdateRequest readStatus(byte[] body) {
+    try {
+      var tree = json.readTree(body == null ? new byte[0] : body);
+      if (!tree.isObject()) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST);
+      }
+      return json.readValue(body, StatusUpdateRequest.class);
+    } catch (ApiException exception) {
+      throw exception;
+    } catch (RuntimeException exception) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST);
+    }
+  }
+
+  private static void validateStatus(StatusUpdateRequest input) {
+    if (!"active".equals(input.status()) && !"completed".equals(input.status())) {
+      throw new ApiException(ErrorCode.INVALID_STATUS, "status");
+    }
+    if ("active".equals(input.status())) {
+      if (input.reflection() != null) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST, "reflection");
+      }
+      return;
+    }
+    if (input.reflection() == null) {
+      throw new ApiException(ErrorCode.REFLECTION_REQUIRED);
+    }
+    var reflection = input.reflection();
+    if (reflection.result() == null || !REFLECTION_RESULTS.contains(reflection.result())) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "reflection.result");
+    }
+    if (("partially".equals(reflection.result()) || "failed".equals(reflection.result()))
+        && (reflection.factText() == null || reflection.factText().isBlank())) {
+      throw new ApiException(ErrorCode.FACT_REQUIRED, "reflection.fact_text");
+    }
+    if (reflection.factText() != null && reflection.factText().length() > 3000) {
+      throw new ApiException(ErrorCode.TEXT_TOO_LONG, "reflection.fact_text");
+    }
+    if (reflection.selfScore() == null
+        || reflection.selfScore() < 1
+        || reflection.selfScore() > 10) {
+      throw new ApiException(ErrorCode.INVALID_SCORE, "reflection.self_score");
+    }
+  }
+
+  private static GoalReflection reflectionOf(StatusUpdateRequest input) {
+    if (input.reflection() == null) {
+      return null;
+    }
+    var reflection = input.reflection();
+    return new GoalReflection(
+        reflection.result(),
+        reflection.factText(),
+        reflection.selfScore().shortValue(),
+        Boolean.TRUE.equals(reflection.publishToFeed()));
   }
 
   private UpdateGoalRequest readUpdate(byte[] body) {
@@ -314,6 +392,32 @@ class GoalsController {
       String pathText,
       String expectedResult,
       Instant plannedEndAt) {}
+
+  @JsonNaming(SnakeCaseStrategy.class)
+  record StatusUpdateRequest(String status, ReflectionInput reflection) {}
+
+  @JsonNaming(SnakeCaseStrategy.class)
+  record ReflectionInput(
+      String result, String factText, Integer selfScore, Boolean publishToFeed) {}
+
+  @JsonNaming(SnakeCaseStrategy.class)
+  record StatusResponse(
+      UUID goalId, String status, Instant updatedAt, ReflectionResponse reflection) {
+
+    static StatusResponse from(GoalView goal) {
+      ReflectionResponse reflection = null;
+      if ("completed".equals(goal.status()) && goal.reflectionResult() != null) {
+        reflection =
+            new ReflectionResponse(
+                goal.reflectionResult(),
+                goal.reflectionFactText(),
+                goal.reflectionSelfScore(),
+                goal.reflectedAt(),
+                goal.publicationId());
+      }
+      return new StatusResponse(goal.id(), goal.status(), goal.updatedAt(), reflection);
+    }
+  }
 
   @JsonNaming(SnakeCaseStrategy.class)
   record GoalResponse(

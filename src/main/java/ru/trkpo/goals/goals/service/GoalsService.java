@@ -10,6 +10,7 @@ import ru.trkpo.goals.common.error.ErrorCode;
 import ru.trkpo.goals.goals.domain.CreatedGoal;
 import ru.trkpo.goals.goals.domain.GoalCreate;
 import ru.trkpo.goals.goals.domain.GoalPage;
+import ru.trkpo.goals.goals.domain.GoalReflection;
 import ru.trkpo.goals.goals.domain.GoalUpdate;
 import ru.trkpo.goals.goals.domain.GoalView;
 import ru.trkpo.goals.goals.persistence.GoalStore;
@@ -66,6 +67,29 @@ public class GoalsService {
     var view =
         store.findView(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     return new UpdateOutcome(view, null);
+  }
+
+  @Transactional
+  public GoalView updateStatus(
+      UUID goalId, UUID userId, String targetStatus, GoalReflection reflection) {
+    var locked =
+        store.lock(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    if ("completed".equals(locked.status())) {
+      throw new ApiException(ErrorCode.REFLECTION_LOCKED);
+    }
+    if ("draft".equals(locked.status()) && "active".equals(targetStatus)) {
+      store.updateStatus(goalId, "active", null);
+    } else if ("active".equals(locked.status()) && "completed".equals(targetStatus)) {
+      Instant now = Instant.now();
+      store.insertReflection(goalId, reflection, now);
+      store.updateStatus(goalId, "completed", now);
+      if (reflection.publishToFeed()) {
+        store.insertPublication(goalId, userId);
+      }
+    } else {
+      throw new ApiException(ErrorCode.INVALID_STATUS_TRANSITION);
+    }
+    return store.findView(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
   }
 
   public record UpdateOutcome(GoalView goal, Long conflictVersion) {}
