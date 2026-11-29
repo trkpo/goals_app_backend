@@ -11,18 +11,27 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
+import org.springframework.web.server.ResponseStatusException;
 import ru.trkpo.goals.common.error.ApiErrorController;
 import ru.trkpo.goals.common.error.ApiException;
 import ru.trkpo.goals.common.error.ErrorCode;
@@ -127,6 +136,64 @@ class ErrorHandlingTests {
         .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
   }
 
+  @Test
+  void unacceptableResponseFormatIs406Envelope() throws Exception {
+    mvc.perform(get("/probe/json").accept(MediaType.TEXT_PLAIN))
+        .andExpect(status().isNotAcceptable())
+        .andExpect(header().string(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE))
+        .andExpect(jsonPath("$.code").value("NOT_ACCEPTABLE"));
+  }
+
+  @Test
+  void asyncTimeoutIs503Envelope() throws Exception {
+    mvc.perform(get("/probe/timeout").header("X-Request-Id", "req-timeout"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+        .andExpect(jsonPath("$.request_id").value("req-timeout"));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"409,CONFLICT", "410,GONE", "422,VALIDATION_FAILED", "502,INTERNAL_ERROR"})
+  void genericMvcErrorRetainsStatus(int httpStatus, String code) throws Exception {
+    mvc.perform(get("/probe/status/{status}", httpStatus))
+        .andExpect(status().is(httpStatus))
+        .andExpect(jsonPath("$.code").value(code));
+  }
+
+  @Test
+  void invalidRequestParamUsesPublicParameterName() throws Exception {
+    mvc.perform(get("/probe/query").param("remind_after_days", "0"))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_REMIND_AFTER_DAYS"))
+        .andExpect(jsonPath("$.field").value("remind_after_days"));
+  }
+
+  @Test
+  void invalidPathVariableUsesPublicParameterName() throws Exception {
+    mvc.perform(get("/probe/path/0"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.field").value("goal_id"));
+  }
+
+  @Test
+  void invalidReturnValueIsInternalError() throws Exception {
+    mvc.perform(get("/probe/invalid-return"))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+        .andExpect(jsonPath("$.field").value(nullValue()));
+  }
+
+  @Test
+  void nestedValidationFieldConvertsAcronymToSnakeCase() throws Exception {
+    mvc.perform(
+            post("/probe/reflections")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reflection\":{\"goalID\":\"\"}}"))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.field").value("reflection.goal_id"));
+  }
+
   @RestController
   static class ProbeController {
 
@@ -148,6 +215,43 @@ class ErrorHandlingTests {
     void boom() {
       throw new IllegalStateException("jdbc:postgresql://db/goals password=secret");
     }
+
+    record ReflectionRequest(@Valid Reflection reflection) {}
+
+    record Reflection(@NotBlank String goalID) {}
+
+    @GetMapping(value = "/probe/json", produces = MediaType.APPLICATION_JSON_VALUE)
+    String json() {
+      return "{}";
+    }
+
+    @GetMapping("/probe/timeout")
+    void timeout() {
+      throw new AsyncRequestTimeoutException();
+    }
+
+    @GetMapping("/probe/status/{status}")
+    void genericStatus(@PathVariable("status") int status) {
+      throw new ResponseStatusException(HttpStatusCode.valueOf(status));
+    }
+
+    @GetMapping("/probe/query")
+    void query(
+        @RequestParam(name = "remind_after_days")
+            @Min(value = 1, message = "INVALID_REMIND_AFTER_DAYS")
+            int days) {}
+
+    @GetMapping("/probe/path/{goal_id}")
+    void path(@PathVariable("goal_id") @Min(1) int id) {}
+
+    @GetMapping("/probe/invalid-return")
+    @NotBlank
+    String invalidReturn() {
+      return "";
+    }
+
+    @PostMapping("/probe/reflections")
+    void createReflection(@Valid @RequestBody ReflectionRequest request) {}
 
     @PostMapping("/probe/goals")
     void create(@Valid @RequestBody GoalRequest request) {}
