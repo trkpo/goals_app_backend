@@ -17,4 +17,5 @@ public record GoalView(
     String reflectionFactText,
     Short reflectionSelfScore,
     Instant reflectedAt,
-    UUID publicationId) {}
+    UUID publicationId,
+    Instant updatedAt) {}
