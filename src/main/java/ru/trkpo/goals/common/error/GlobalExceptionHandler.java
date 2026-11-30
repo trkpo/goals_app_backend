@@ -2,20 +2,24 @@ package ru.trkpo.goals.common.error;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Arrays;
+import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import ru.trkpo.goals.common.web.RequestId;
 
@@ -66,7 +70,51 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     if (error == null) {
       return body(ErrorCode.REQUIRED_FIELD, null, null, request);
     }
-    return body(codeOf(error), null, toJsonPath(error.getField()), request);
+    return body(
+        codeOf(error.getDefaultMessage(), ErrorCode.REQUIRED_FIELD),
+        null,
+        toJsonPath(error.getField()),
+        request);
+  }
+
+  @Override
+  protected ResponseEntity<Object> handleHandlerMethodValidationException(
+      HandlerMethodValidationException ex,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    if (!ex.isForReturnValue()) {
+      for (var result : ex.getParameterValidationResults()) {
+        String field = requestParameterName(result.getMethodParameter());
+        if (field != null && !result.getResolvableErrors().isEmpty()) {
+          var error = result.getResolvableErrors().getFirst();
+          ErrorCode code = codeOf(error.getDefaultMessage(), ErrorCode.INVALID_REQUEST);
+          return body(code, null, field, request);
+        }
+      }
+    }
+    return handleExceptionInternal(ex, null, headers, status, request);
+  }
+
+  @Nullable
+  private static String requestParameterName(MethodParameter parameter) {
+    RequestParam query = parameter.getParameterAnnotation(RequestParam.class);
+    PathVariable path = parameter.getParameterAnnotation(PathVariable.class);
+    if (query != null) {
+      return declaredName(query.name(), query.value(), parameter);
+    }
+    if (path != null) {
+      return declaredName(path.name(), path.value(), parameter);
+    }
+    return null;
+  }
+
+  @Nullable
+  private static String declaredName(String name, String value, MethodParameter parameter) {
+    if (!name.isEmpty()) {
+      return name;
+    }
+    return value.isEmpty() ? parameter.getParameterName() : value;
   }
 
   /**
@@ -84,40 +132,46 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     if (statusCode.is5xxServerError()) {
       log.error("Ошибка {} при обработке запроса", code, ex);
     }
-    HttpStatus status = HttpStatus.resolve(statusCode.value());
-    ResponseEntity<Object> response = body(code, null, null, request);
-    return ResponseEntity.status(status != null ? status : code.status())
+    return ResponseEntity.status(statusCode)
         .headers(headers)
         .contentType(MediaType.APPLICATION_JSON)
-        .body(response.getBody());
+        .body(errorResponse(code, null, null, request));
   }
 
   /**
    * Ограничение валидации называет код ошибки в {@code message}: {@code @Size(message =
-   * "TITLE_LENGTH")}. Если имя не из перечня, это «обязательное поле».
+   * "TITLE_LENGTH")}. Для остальных сообщений используем общий код выбранного типа валидации.
    */
-  private static ErrorCode codeOf(FieldError error) {
-    String message = error.getDefaultMessage();
+  private static ErrorCode codeOf(@Nullable String message, ErrorCode fallback) {
     return Arrays.stream(ErrorCode.values())
         .filter(c -> c.name().equals(message))
+        .filter(c -> c.status().value() == 400 || c.status().value() == 422)
         .findFirst()
-        .orElse(ErrorCode.REQUIRED_FIELD);
+        .orElse(fallback);
   }
 
   /** {@code reflection.factText} → {@code reflection.fact_text}, как в JSON. */
   private static String toJsonPath(String property) {
-    return property.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
+    return property
+        .replaceAll("([A-Z])([A-Z][a-z])", "$1_$2")
+        .replaceAll("([a-z0-9])([A-Z])", "$1_$2")
+        .toLowerCase(Locale.ROOT);
   }
 
   private static ResponseEntity<Object> body(
       ErrorCode code, @Nullable String message, @Nullable String field, Object request) {
-    String requestId = requestIdOf(request);
-    ErrorResponse response =
-        new ErrorResponse(
-            code.name(), message != null ? message : code.defaultMessage(), field, requestId);
     return ResponseEntity.status(code.status())
         .contentType(MediaType.APPLICATION_JSON)
-        .body(response);
+        .body(errorResponse(code, message, field, request));
+  }
+
+  private static ErrorResponse errorResponse(
+      ErrorCode code, @Nullable String message, @Nullable String field, Object request) {
+    return new ErrorResponse(
+        code.name(),
+        message != null ? message : code.defaultMessage(),
+        field,
+        requestIdOf(request));
   }
 
   @Nullable
