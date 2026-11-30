@@ -3,6 +3,7 @@ package ru.trkpo.goals.identity.service;
 import java.time.OffsetDateTime;
 import java.util.Locale;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,16 +79,7 @@ public class AuthRateLimits {
   }
 
   private void record(String bucket, String subject, int seconds) {
-    db.sql(
-            """
-            delete from identity.auth_rate_attempts
-            where ctid in (
-                select ctid from identity.auth_rate_attempts
-                where expires_at <= clock_timestamp()
-                order by expires_at limit 100 for update skip locked
-            )
-            """)
-        .update();
+    deleteExpired(100);
     db.sql(
             """
             insert into identity.auth_rate_attempts (bucket, subject, expires_at)
@@ -96,6 +88,25 @@ public class AuthRateLimits {
         .param("bucket", bucket)
         .param("subject", subject)
         .param("seconds", seconds)
+        .update();
+  }
+
+  @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT1M")
+  void deleteExpired() {
+    deleteExpired(1000);
+  }
+
+  private void deleteExpired(int batchSize) {
+    db.sql(
+            """
+            delete from identity.auth_rate_attempts
+            where ctid in (
+                select ctid from identity.auth_rate_attempts
+                where expires_at <= clock_timestamp()
+                order by expires_at limit :batchSize for update skip locked
+            )
+            """)
+        .param("batchSize", batchSize)
         .update();
   }
 
