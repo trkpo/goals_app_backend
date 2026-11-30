@@ -107,6 +107,19 @@ erDiagram
 
 Индексы: уникальный `refresh_token_hash`; `(user_id, expires_at DESC)`; частичный `(revoked_at)` для отозванных сеансов. Ротация refresh-токена связывает новую запись через `replaced_by_id` (NF_Sec_4).
 
+### `identity.auth_rate_attempts`
+
+| Поле | Тип | Ограничения |
+|------|-----|-------------|
+| `bucket` | `text` | NOT NULL, вид операции и назначение кода |
+| `subject` | `text` | NOT NULL, e-mail в нижнем регистре |
+| `expires_at` | `timestamptz` | NOT NULL, конец окна действия попытки |
+
+Индексы: `auth_rate_attempts_bucket_idx` по `(bucket, subject, expires_at)` и
+`auth_rate_attempts_expiry_idx` по `(expires_at)`. Проверки учитывают только
+неистёкшие попытки. Фоновое задание раз в минуту удаляет до 1000 просроченных
+записей, а запись новой попытки дополнительно очищает до 100.
+
 ## 4. Домен profiles
 
 Владелец: сервис `profiles`.
