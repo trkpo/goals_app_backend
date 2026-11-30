@@ -105,7 +105,7 @@ public class GoalsService {
         }
       }
       case "completed" -> {
-        if ("completed".equals(targetStatus)) {
+        if ("completed".equals(targetStatus) && reflection != null) {
           throw new ApiException(ErrorCode.REFLECTION_LOCKED);
         }
         throw new ApiException(ErrorCode.INVALID_STATUS_TRANSITION);
