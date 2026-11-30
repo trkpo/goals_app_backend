@@ -2,6 +2,7 @@ package ru.trkpo.goals.goals.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -191,16 +192,23 @@ class GoalsController {
   }
 
   private DeleteGoalRequest readDelete(byte[] body) {
+    if (body == null || body.length == 0 || new String(body, StandardCharsets.UTF_8).isBlank()) {
+      throw new ApiException(ErrorCode.CONFIRM_REQUIRED);
+    }
     try {
-      var tree = json.readTree(body == null ? new byte[0] : body);
-      if (!tree.isObject()) {
-        throw new ApiException(ErrorCode.CONFIRM_REQUIRED);
+      var tree = json.readTree(body);
+      if (tree == null || tree.isMissingNode() || !tree.isObject()) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST);
+      }
+      var confirm = tree.get("confirm");
+      if (confirm != null && !confirm.isBoolean() && !confirm.isNull()) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST, "confirm");
       }
       return json.readValue(body, DeleteGoalRequest.class);
     } catch (ApiException exception) {
       throw exception;
     } catch (RuntimeException exception) {
-      throw new ApiException(ErrorCode.CONFIRM_REQUIRED);
+      throw new ApiException(ErrorCode.INVALID_REQUEST);
     }
   }
 
