@@ -23,6 +23,32 @@ public class IdentityStore {
 
   public record RefreshSession(UUID id, UUID userId) {}
 
+  public Optional<Identity> createPendingUser(String email, String passwordHash) {
+    return db.sql(
+            """
+            insert into identity.users (email, password_hash)
+            values (:email, :passwordHash)
+            on conflict (lower(email)) where deleted_at is null do nothing
+            returning id, email, email_confirmed_at, created_at
+            """)
+        .param("email", email)
+        .param("passwordHash", passwordHash)
+        .query((rs, row) -> identity(rs))
+        .optional();
+  }
+
+  public void saveConfirmationCode(UUID userId, String codeHash, Duration ttl) {
+    db.sql(
+            """
+            insert into identity.email_confirmation_codes (user_id, code_hash, expires_at)
+            values (:userId, :codeHash, now() + make_interval(secs => :seconds))
+            """)
+        .param("userId", userId)
+        .param("codeHash", codeHash)
+        .param("seconds", ttl.toSeconds())
+        .update();
+  }
+
   public Optional<Credentials> findCredentials(String email) {
     return db.sql(
             """

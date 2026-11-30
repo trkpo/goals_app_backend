@@ -54,7 +54,7 @@ paths:
               $ref: "#/components/schemas/RegisterRequest"
       responses:
         "201":
-          description: Учётная запись создана, код подтверждения отправлен
+          description: Учётная запись создана, результат отправки кода указан в ответе
           content:
             application/json:
               schema:
