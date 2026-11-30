@@ -69,6 +69,31 @@ class ProfilesPublicTests {
   }
 
   @Test
+  void returnsAnotherUsersPublicProfileWithoutEmail() throws Exception {
+    UUID otherUserId = UUID.randomUUID();
+    String otherEmail = otherUserId + "@example.com";
+    insertUser(otherUserId, otherEmail, registeredAt, null);
+    insertProfile(otherUserId, "other-nick", "avatar_03", 4, 2);
+
+    var result =
+        mvc.perform(
+                get(PROFILES + "/{userId}", otherUserId).header(HttpHeaders.AUTHORIZATION, auth()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.user_id").value(otherUserId.toString()))
+            .andExpect(jsonPath("$.nickname").value("other-nick"))
+            .andExpect(jsonPath("$.avatar_id").value("avatar_03"))
+            .andExpect(jsonPath("$.registered_at").value("2026-10-07T12:00:00Z"))
+            .andExpect(jsonPath("$.stats.goals_created").value(4))
+            .andExpect(jsonPath("$.stats.results_published").value(2))
+            .andExpect(jsonPath("$.email").doesNotExist())
+            .andReturn();
+
+    assertThat(result.getResponse().getContentAsString())
+        .doesNotContain(userEmail)
+        .doesNotContain(otherEmail);
+  }
+
+  @Test
   void profileWithoutAvatarReturnsNullAvatar() throws Exception {
     UUID withoutAvatar = UUID.randomUUID();
     insertUser(withoutAvatar, withoutAvatar + "@example.com", registeredAt, null);
