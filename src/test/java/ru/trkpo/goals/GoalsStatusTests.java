@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -14,8 +16,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,10 +28,22 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import ru.trkpo.goals.identity.service.AccessTokens;
 
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, GoalsStatusTests.FixedClockConfiguration.class})
 @SpringBootTest
 @AutoConfigureMockMvc
 class GoalsStatusTests {
+
+  @TestConfiguration
+  static class FixedClockConfiguration {
+
+    private static final Instant FIXED_INSTANT = Instant.parse("2026-01-01T00:00:00Z");
+
+    @Bean
+    @Primary
+    Clock fixedClock() {
+      return Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC);
+    }
+  }
 
   private static final String GOALS = "/api/v1/goals";
 
@@ -228,6 +245,137 @@ class GoalsStatusTests {
                 .query(Integer.class)
                 .single())
         .isEqualTo(1);
+  }
+
+  @Test
+  void completedToActiveIsInvalidTransitionEvenWithoutReflection() throws Exception {
+    mvc.perform(statusRequest(completedGoalId, "{\"status\":\"active\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
+  }
+
+  @Test
+  void completedToActiveIsInvalidTransitionWithReflection() throws Exception {
+    mvc.perform(
+            statusRequest(
+                completedGoalId,
+                """
+                {"status":"active","reflection":{"result":"came_true","self_score":5}}
+                """))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
+  }
+
+  @Test
+  void draftToCompletedIsInvalidTransitionEvenWithoutReflection() throws Exception {
+    mvc.perform(statusRequest(draftGoalId, "{\"status\":\"completed\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
+  }
+
+  @Test
+  void completionUsesInjectedClock() throws Exception {
+    mvc.perform(
+            statusRequest(
+                activeGoalId,
+                """
+                {"status":"completed","reflection":{"result":"came_true","self_score":9}}
+                """))
+        .andExpect(status().isOk());
+
+    var expected = FixedClockConfiguration.FIXED_INSTANT;
+    assertThat(timestamp("goals.goals", "id", "completed_at", activeGoalId)).isEqualTo(expected);
+    assertThat(timestamp("goals.reflections", "goal_id", "reflected_at", activeGoalId))
+        .isEqualTo(expected);
+    assertThat(timestamp("goals.goals", "id", "updated_at", activeGoalId)).isEqualTo(expected);
+  }
+
+  @Test
+  void reflectionFactTextAtLimitIsAccepted() throws Exception {
+    mvc.perform(
+            statusRequest(
+                activeGoalId,
+                """
+                {"status":"completed","reflection":{"result":"partially",
+                 "fact_text":"%s","self_score":5}}
+                """
+                    .formatted("x".repeat(3000))))
+        .andExpect(status().isOk());
+
+    assertThat(
+            db.sql("select length(fact_text) from goals.reflections where goal_id = :goalId")
+                .param("goalId", activeGoalId)
+                .query(Integer.class)
+                .single())
+        .isEqualTo(3000);
+  }
+
+  @Test
+  void reflectionFactTextOverLimitReturnsSpecificMessage() throws Exception {
+    mvc.perform(
+            statusRequest(
+                activeGoalId,
+                """
+                {"status":"completed","reflection":{"result":"partially",
+                 "fact_text":"%s","self_score":5}}
+                """
+                    .formatted("x".repeat(3001))))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("TEXT_TOO_LONG"))
+        .andExpect(jsonPath("$.field").value("reflection.fact_text"))
+        .andExpect(jsonPath("$.message").value("Текст итога должен быть не длиннее 3000 символов"));
+  }
+
+  @Test
+  void failedPublicationRollsBackReflectionAndStatus() throws Exception {
+    insertPublication(activeGoalId, userId);
+
+    mvc.perform(
+            statusRequest(
+                activeGoalId,
+                """
+                {"status":"completed","reflection":{"result":"came_true",
+                 "self_score":9,"publish_to_feed":true}}
+                """))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+
+    assertThat(goalStatus(activeGoalId)).isEqualTo("active");
+    assertThat(count("goals.reflections", "goal_id", activeGoalId)).isZero();
+    assertThat(count("feed.publications", "goal_id", activeGoalId)).isEqualTo(1);
+  }
+
+  private Instant timestamp(String table, String keyColumn, String valueColumn, UUID goalId) {
+    return db.sql("select " + valueColumn + " from " + table + " where " + keyColumn + " = :goalId")
+        .param("goalId", goalId)
+        .query(OffsetDateTime.class)
+        .single()
+        .toInstant();
+  }
+
+  private String goalStatus(UUID goalId) {
+    return db.sql("select status::text from goals.goals where id = :goalId")
+        .param("goalId", goalId)
+        .query(String.class)
+        .single();
+  }
+
+  private int count(String table, String keyColumn, UUID goalId) {
+    return db.sql("select count(*) from " + table + " where " + keyColumn + " = :goalId")
+        .param("goalId", goalId)
+        .query(Integer.class)
+        .single();
+  }
+
+  private void insertPublication(UUID goalId, UUID authorId) {
+    db.sql(
+            """
+            insert into feed.publications (goal_id, author_id)
+            values (:goalId, :authorId)
+            """)
+        .param("goalId", goalId)
+        .param("authorId", authorId)
+        .update();
   }
 
   private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder statusRequest(
