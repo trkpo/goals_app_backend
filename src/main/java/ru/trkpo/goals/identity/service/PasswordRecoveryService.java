@@ -5,7 +5,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -15,14 +14,13 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.trkpo.goals.common.error.ApiException;
 import ru.trkpo.goals.common.error.ErrorCode;
+import ru.trkpo.goals.common.error.RateLimitException;
 import ru.trkpo.goals.identity.config.IdentityProperties;
 import ru.trkpo.goals.identity.domain.PasswordResetRequestEntity;
-import ru.trkpo.goals.identity.domain.UserEntity;
 import ru.trkpo.goals.identity.email.PasswordResetEmail;
 import ru.trkpo.goals.identity.email.PasswordResetEmailSender;
+import ru.trkpo.goals.identity.persistence.IdentityStore;
 import ru.trkpo.goals.identity.repository.PasswordResetRequestRepository;
-import ru.trkpo.goals.identity.repository.SessionRepository;
-import ru.trkpo.goals.identity.repository.UserRepository;
 import ru.trkpo.goals.identity.security.EmailAddress;
 import ru.trkpo.goals.identity.security.PasswordPolicy;
 import ru.trkpo.goals.identity.security.RecoverySecrets;
@@ -40,9 +38,8 @@ public class PasswordRecoveryService {
   private static final Logger log = LoggerFactory.getLogger(PasswordRecoveryService.class);
   private static final Pattern CODE_PATTERN = Pattern.compile("^[0-9]{6}$");
 
-  private final UserRepository userRepository;
+  private final IdentityStore identityStore;
   private final PasswordResetRequestRepository resetRepository;
-  private final SessionRepository sessionRepository;
   private final RateLimitService rateLimitService;
   private final RecoverySecrets secrets;
   private final PasswordEncoder passwordEncoder;
@@ -51,18 +48,16 @@ public class PasswordRecoveryService {
   private final Clock clock;
 
   public PasswordRecoveryService(
-      UserRepository userRepository,
+      IdentityStore identityStore,
       PasswordResetRequestRepository resetRepository,
-      SessionRepository sessionRepository,
       RateLimitService rateLimitService,
       RecoverySecrets secrets,
       PasswordEncoder passwordEncoder,
       PasswordResetEmailSender emailSender,
       IdentityProperties properties,
       Clock clock) {
-    this.userRepository = userRepository;
+    this.identityStore = identityStore;
     this.resetRepository = resetRepository;
-    this.sessionRepository = sessionRepository;
     this.rateLimitService = rateLimitService;
     this.secrets = secrets;
     this.passwordEncoder = passwordEncoder;
@@ -79,7 +74,7 @@ public class PasswordRecoveryService {
   public CodeSentResult requestCode(String rawEmail) {
     String email = normalizeEmail(rawEmail);
     Instant now = clock.instant();
-    UserEntity user = userRepository.findActiveByEmail(email).orElse(null);
+    IdentityStore.Credentials user = identityStore.findCredentials(email).orElse(null);
     Optional<PasswordResetRequestEntity> active = findActive(user);
     if (active.isPresent() && isDuringCooldown(active.get(), now)) {
       throw requestTooOften(active.get(), now);
@@ -95,7 +90,7 @@ public class PasswordRecoveryService {
     if (user != null) {
       PasswordResetRequestEntity previous =
           resetRepository
-              .findFirstByUserIdAndConsumedAtIsNullOrderByCreatedAtDesc(user.getId())
+              .findFirstByUserIdAndConsumedAtIsNullOrderByCreatedAtDesc(user.identity().id())
               .orElse(null);
       if (previous != null) {
         // F_Auth_15: старый код перестаёт действовать сразу после запроса нового.
@@ -107,14 +102,14 @@ public class PasswordRecoveryService {
       }
 
       PasswordResetRequestEntity reset = new PasswordResetRequestEntity();
-      reset.setUserId(user.getId());
+      reset.setUserId(user.identity().id());
       reset.setCodeHash(codeHash);
       reset.setCreatedAt(now);
       reset.setExpiresAt(now.plus(properties.getCodeTtl()));
       resetRepository.save(reset);
       sendAfterCommit(
           new PasswordResetEmail(
-              user.getEmail(), code, Math.max(1, properties.getCodeTtl().toMinutes())));
+              user.identity().email(), code, Math.max(1, properties.getCodeTtl().toMinutes())));
     }
     return new CodeSentResult(properties.getCodeTtl().toSeconds());
   }
@@ -132,10 +127,11 @@ public class PasswordRecoveryService {
     if (code == null || !CODE_PATTERN.matcher(code).matches()) {
       throw invalidCode();
     }
-    UserEntity user = userRepository.findActiveByEmail(email).orElseThrow(this::invalidCode);
+    IdentityStore.Credentials user =
+        identityStore.findCredentials(email).orElseThrow(this::invalidCode);
     PasswordResetRequestEntity reset =
         resetRepository
-            .findFirstByUserIdAndConsumedAtIsNullOrderByCreatedAtDesc(user.getId())
+            .findFirstByUserIdAndConsumedAtIsNullOrderByCreatedAtDesc(user.identity().id())
             .orElseThrow(this::invalidCode);
 
     if (reset.getResetTokenHash() != null
@@ -155,7 +151,7 @@ public class PasswordRecoveryService {
   @Transactional
   public void resetPassword(String resetToken, String newPassword) {
     if (!PasswordPolicy.isValid(newPassword)) {
-      throw new ApiException(ErrorCode.WEAK_PASSWORD, "new_password", PasswordPolicy.MESSAGE, null);
+      throw new ApiException(ErrorCode.WEAK_PASSWORD, "new_password", PasswordPolicy.MESSAGE);
     }
     String token = resetToken != null ? resetToken.trim() : "";
     Instant now = clock.instant();
@@ -171,27 +167,23 @@ public class PasswordRecoveryService {
       throw new ApiException(
           ErrorCode.RESET_TOKEN_EXPIRED,
           "reset_token",
-          "Срок действия токена восстановления истёк",
-          null);
+          "Срок действия токена восстановления истёк");
     }
 
-    UserEntity user =
-        userRepository
-            .findActiveByIdForUpdate(reset.getUserId())
-            .orElseThrow(this::invalidResetToken);
-    user.setPasswordHash(passwordEncoder.encode(newPassword));
-    user.setVersion(user.getVersion() + 1);
-    user.setUpdatedAt(now);
+    IdentityStore.Credentials user =
+        identityStore.lockCredentials(reset.getUserId()).orElseThrow(this::invalidResetToken);
+    identityStore.updatePassword(user.identity().id(), passwordEncoder.encode(newPassword));
     reset.setConsumedAt(now);
-    sessionRepository.revokeAllActive(user.getId(), now);
+    resetRepository.save(reset);
+    identityStore.revokeAllSessions(user.identity().id());
   }
 
-  private Optional<PasswordResetRequestEntity> findActive(@Nullable UserEntity user) {
+  private Optional<PasswordResetRequestEntity> findActive(IdentityStore.Credentials user) {
     if (user == null) {
       return Optional.empty();
     }
     return resetRepository
-        .findByUserIdAndConsumedAtIsNullOrderByCreatedAtDesc(user.getId())
+        .findByUserIdAndConsumedAtIsNullOrderByCreatedAtDesc(user.identity().id())
         .stream()
         .findFirst();
   }
@@ -205,27 +197,25 @@ public class PasswordRecoveryService {
     return tooManyRequests(REQUEST_LIMIT_MESSAGE, Duration.between(now, nextAllowed));
   }
 
-  private ApiException tooManyRequests(String message, Duration retryAfter) {
-    return new ApiException(ErrorCode.TOO_MANY_REQUESTS, null, message, retryAfter);
+  private RateLimitException tooManyRequests(String message, Duration retryAfter) {
+    long seconds = retryAfter.toSeconds() + (retryAfter.getNano() == 0 ? 0 : 1);
+    return new RateLimitException(message, Math.max(1, seconds));
   }
 
   private ApiException invalidCode() {
-    return new ApiException(ErrorCode.INVALID_CODE, "code", INVALID_CODE_MESSAGE, null);
+    return new ApiException(ErrorCode.INVALID_CODE, "code", INVALID_CODE_MESSAGE);
   }
 
   private ApiException invalidResetToken() {
     return new ApiException(
-        ErrorCode.RESET_TOKEN_INVALID,
-        "reset_token",
-        "Токен восстановления пароля недействителен",
-        null);
+        ErrorCode.RESET_TOKEN_INVALID, "reset_token", "Токен восстановления пароля недействителен");
   }
 
   private String normalizeEmail(String rawEmail) {
     try {
       return EmailAddress.normalize(rawEmail);
     } catch (IllegalArgumentException ex) {
-      throw new ApiException(ErrorCode.INVALID_EMAIL, "email", "Некорректный e-mail", null);
+      throw new ApiException(ErrorCode.INVALID_EMAIL, "email", "Некорректный e-mail");
     }
   }
 

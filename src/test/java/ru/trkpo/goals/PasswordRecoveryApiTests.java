@@ -25,17 +25,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import ru.trkpo.goals.identity.domain.SessionEntity;
-import ru.trkpo.goals.identity.domain.UserEntity;
 import ru.trkpo.goals.identity.email.PasswordResetEmail;
 import ru.trkpo.goals.identity.email.PasswordResetEmailSender;
-import ru.trkpo.goals.identity.repository.SessionRepository;
-import ru.trkpo.goals.identity.repository.UserRepository;
 
-@SpringBootTest(properties = "identity.bcrypt-strength=4")
+@SpringBootTest
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, PasswordRecoveryApiTests.TestBeans.class})
 class PasswordRecoveryApiTests {
@@ -43,8 +40,7 @@ class PasswordRecoveryApiTests {
   private static final Instant START = Instant.parse("2026-01-01T12:00:00Z");
 
   @Autowired private MockMvc mockMvc;
-  @Autowired private UserRepository userRepository;
-  @Autowired private SessionRepository sessionRepository;
+  @Autowired private JdbcClient db;
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private RecordingEmailSender emailSender;
   @Autowired private MutableClock clock;
@@ -92,9 +88,9 @@ class PasswordRecoveryApiTests {
   @Test
   void fullFlowChangesPasswordAndRevokesAllSessions() throws Exception {
     String email = email("full");
-    UserEntity user = createUser(email, "OldSecret1");
-    createSession(user.getId());
-    createSession(user.getId());
+    UUID userId = createUser(email, "OldSecret1");
+    createSession(userId);
+    createSession(userId);
 
     String code = requestCode(email);
     String token = verifyCode(email, code);
@@ -106,14 +102,27 @@ class PasswordRecoveryApiTests {
                     "{\"reset_token\":\"%s\",\"new_password\":\"NewSecret456\"}".formatted(token)))
         .andExpect(status().isNoContent());
 
-    UserEntity updated = userRepository.findById(user.getId()).orElseThrow();
-    assertThat(passwordEncoder.matches("NewSecret456", updated.getPasswordHash())).isTrue();
-    assertThat(passwordEncoder.matches("OldSecret1", updated.getPasswordHash())).isFalse();
-    assertThat(updated.getVersion()).isEqualTo(user.getVersion() + 1);
+    String updatedHash = passwordHash(userId);
+    assertThat(passwordEncoder.matches("NewSecret456", updatedHash)).isTrue();
+    assertThat(passwordEncoder.matches("OldSecret1", updatedHash)).isFalse();
+    assertThat(version(userId)).isEqualTo(1L);
 
-    List<SessionEntity> sessions = sessionRepository.findByUserId(user.getId());
-    assertThat(sessions).hasSize(2);
-    assertThat(sessions).allMatch(s -> s.getRevokedAt() != null);
+    long sessions =
+        db.sql("select count(*) from identity.sessions where user_id = :id")
+            .param("id", userId)
+            .query(Long.class)
+            .single();
+    long revoked =
+        db.sql(
+                """
+                select count(*) from identity.sessions
+                where user_id = :id and revoked_at is not null
+                """)
+            .param("id", userId)
+            .query(Long.class)
+            .single();
+    assertThat(sessions).isEqualTo(2);
+    assertThat(revoked).isEqualTo(2);
 
     mockMvc
         .perform(
@@ -346,28 +355,44 @@ class PasswordRecoveryApiTests {
     return verifyCode(email, requestCode(email));
   }
 
-  private UserEntity createUser(String email, String password) {
-    Instant now = clock.instant();
-    UserEntity user = new UserEntity();
-    user.setEmail(email);
-    user.setPasswordHash(passwordEncoder.encode(password));
-    user.setEmailConfirmedAt(now);
-    user.setCreatedAt(now);
-    user.setUpdatedAt(now);
-    user.setVersion(0);
-    return userRepository.saveAndFlush(user);
+  private UUID createUser(String email, String password) {
+    UUID userId = UUID.randomUUID();
+    db.sql(
+            """
+            insert into identity.users (id, email, password_hash, email_confirmed_at)
+            values (:id, :email, :hash, now())
+            """)
+        .param("id", userId)
+        .param("email", email)
+        .param("hash", passwordEncoder.encode(password))
+        .update();
+    return userId;
   }
 
   private void createSession(UUID userId) {
-    Instant now = clock.instant();
-    SessionEntity session = new SessionEntity();
-    session.setUserId(userId);
-    session.setRefreshTokenHash("refresh-" + UUID.randomUUID());
-    session.setIssuedAt(now);
-    session.setExpiresAt(now.plus(Duration.ofDays(30)));
-    session.setCreatedAt(now);
-    session.setUpdatedAt(now);
-    sessionRepository.saveAndFlush(session);
+    db.sql(
+            """
+            insert into identity.sessions
+                (user_id, refresh_token_hash, issued_at, expires_at, created_at, updated_at)
+            values (:userId, :hash, now(), now() + interval '30 days', now(), now())
+            """)
+        .param("userId", userId)
+        .param("hash", "refresh-" + UUID.randomUUID())
+        .update();
+  }
+
+  private String passwordHash(UUID userId) {
+    return db.sql("select password_hash from identity.users where id = :id")
+        .param("id", userId)
+        .query(String.class)
+        .single();
+  }
+
+  private long version(UUID userId) {
+    return db.sql("select version from identity.users where id = :id")
+        .param("id", userId)
+        .query(Long.class)
+        .single();
   }
 
   private static String email(String name) {
