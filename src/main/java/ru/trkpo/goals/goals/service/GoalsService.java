@@ -1,7 +1,9 @@
 package ru.trkpo.goals.goals.service;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,6 +12,7 @@ import ru.trkpo.goals.common.error.ErrorCode;
 import ru.trkpo.goals.goals.domain.CreatedGoal;
 import ru.trkpo.goals.goals.domain.GoalCreate;
 import ru.trkpo.goals.goals.domain.GoalPage;
+import ru.trkpo.goals.goals.domain.GoalReflection;
 import ru.trkpo.goals.goals.domain.GoalUpdate;
 import ru.trkpo.goals.goals.domain.GoalView;
 import ru.trkpo.goals.goals.persistence.GoalStore;
@@ -17,10 +20,16 @@ import ru.trkpo.goals.goals.persistence.GoalStore;
 @Service
 public class GoalsService {
 
-  private final GoalStore store;
+  private static final Set<String> REFLECTION_RESULTS = Set.of("came_true", "partially", "failed");
+  private static final String REFLECTION_FACT_TOO_LONG =
+      "Текст итога должен быть не длиннее 3000 символов";
 
-  public GoalsService(GoalStore store) {
+  private final GoalStore store;
+  private final Clock clock;
+
+  public GoalsService(GoalStore store, Clock clock) {
     this.store = store;
+    this.clock = clock;
   }
 
   @Transactional
@@ -57,7 +66,7 @@ public class GoalsService {
     if ("active".equals(locked.status()) && update.goalText() != null) {
       throw new ApiException(ErrorCode.GOAL_LOCKED, "goal_text");
     }
-    if (update.plannedEndAt() != null && !update.plannedEndAt().isAfter(Instant.now())) {
+    if (update.plannedEndAt() != null && !update.plannedEndAt().isAfter(Instant.now(clock))) {
       throw new ApiException(ErrorCode.INVALID_PLANNED_END_AT, "planned_end_at");
     }
     if (!update.empty()) {
@@ -66,6 +75,73 @@ public class GoalsService {
     var view =
         store.findView(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     return new UpdateOutcome(view, null);
+  }
+
+  @Transactional
+  public GoalView updateStatus(
+      UUID goalId, UUID userId, String targetStatus, GoalReflection reflection) {
+    var locked =
+        store.lock(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    Instant now = Instant.now(clock);
+    switch (locked.status()) {
+      case "draft" -> {
+        if (!"active".equals(targetStatus)) {
+          throw new ApiException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+        if (reflection != null) {
+          throw new ApiException(ErrorCode.INVALID_REQUEST, "reflection");
+        }
+        store.updateStatus(goalId, "active", null, now);
+      }
+      case "active" -> {
+        if (!"completed".equals(targetStatus)) {
+          throw new ApiException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+        validateReflection(reflection);
+        store.insertReflection(goalId, reflection, now);
+        store.updateStatus(goalId, "completed", now, now);
+        if (reflection.publishToFeed()) {
+          store.insertPublication(goalId, userId, now);
+        }
+      }
+      case "completed" -> {
+        if ("completed".equals(targetStatus) && reflection != null) {
+          throw new ApiException(ErrorCode.REFLECTION_LOCKED);
+        }
+        throw new ApiException(ErrorCode.INVALID_STATUS_TRANSITION);
+      }
+      default -> throw new ApiException(ErrorCode.INVALID_STATUS_TRANSITION);
+    }
+    return store.findView(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+  }
+
+  @Transactional
+  public void delete(UUID goalId, UUID userId) {
+    store.lock(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    store.insertDeletionSignals(goalId);
+    store.delete(goalId);
+  }
+
+  private static void validateReflection(GoalReflection reflection) {
+    if (reflection == null) {
+      throw new ApiException(ErrorCode.REFLECTION_REQUIRED);
+    }
+    if (reflection.result() == null || !REFLECTION_RESULTS.contains(reflection.result())) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "reflection.result");
+    }
+    if (("partially".equals(reflection.result()) || "failed".equals(reflection.result()))
+        && (reflection.factText() == null || reflection.factText().isBlank())) {
+      throw new ApiException(ErrorCode.FACT_REQUIRED, "reflection.fact_text");
+    }
+    if (reflection.factText() != null && reflection.factText().length() > 3000) {
+      throw new ApiException(
+          ErrorCode.TEXT_TOO_LONG, "reflection.fact_text", REFLECTION_FACT_TOO_LONG);
+    }
+    if (reflection.selfScore() == null
+        || reflection.selfScore() < 1
+        || reflection.selfScore() > 10) {
+      throw new ApiException(ErrorCode.INVALID_SCORE, "reflection.self_score");
+    }
   }
 
   public record UpdateOutcome(GoalView goal, Long conflictVersion) {}
