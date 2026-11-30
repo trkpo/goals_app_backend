@@ -87,6 +87,23 @@ class GoalsDeleteTests {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("CONFIRM_REQUIRED"));
 
+    mvc.perform(deleteRequest(goalId, ""))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("CONFIRM_REQUIRED"));
+
+    assertThat(count("goals.goals", "id = :id", goalId)).isEqualTo(1);
+  }
+
+  @Test
+  void malformedDeleteBodyReturnsInvalidRequest() throws Exception {
+    mvc.perform(deleteRequest(goalId, "{"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+    mvc.perform(deleteRequest(goalId, "{\"confirm\":\"true\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
     assertThat(count("goals.goals", "id = :id", goalId)).isEqualTo(1);
   }
 
