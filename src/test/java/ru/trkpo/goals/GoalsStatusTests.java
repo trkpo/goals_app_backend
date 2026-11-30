@@ -274,6 +274,13 @@ class GoalsStatusTests {
   }
 
   @Test
+  void completedToCompletedWithoutReflectionIsInvalidTransition() throws Exception {
+    mvc.perform(statusRequest(completedGoalId, "{\"status\":\"completed\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
+  }
+
+  @Test
   void completionUsesInjectedClock() throws Exception {
     mvc.perform(
             statusRequest(
