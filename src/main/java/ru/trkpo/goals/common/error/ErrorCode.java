@@ -4,7 +4,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * Машинные коды ошибок из {@code ErrorCode} в OpenAPI. Один код всегда отдаётся с одним статусом
- * (ADR 0001, п. 1), поэтому статус хранится здесь, а не в месте броска исключения.
+ * (ADR 0001, п. 1). Для ошибок Spring без отдельного кода общий код сопровождает исходный статус.
  */
 public enum ErrorCode {
   // общие
@@ -14,6 +14,11 @@ public enum ErrorCode {
   NOT_FOUND(HttpStatus.NOT_FOUND, "Объект не найден"),
   METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Метод не поддерживается"),
   UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Неподдерживаемый формат запроса"),
+  NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "Неподдерживаемый формат ответа"),
+  CONFLICT(HttpStatus.CONFLICT, "Запрос конфликтует с текущим состоянием"),
+  GONE(HttpStatus.GONE, "Ресурс больше недоступен"),
+  VALIDATION_FAILED(HttpStatus.UNPROCESSABLE_CONTENT, "Некорректное значение"),
+  SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Сервис временно недоступен"),
   REQUIRED_FIELD(HttpStatus.UNPROCESSABLE_CONTENT, "Поле обязательно для заполнения"),
   TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов, попробуйте позже"),
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Внутренняя ошибка, попробуйте позже"),
@@ -90,8 +95,13 @@ public enum ErrorCode {
       case 403 -> FORBIDDEN;
       case 404 -> NOT_FOUND;
       case 405 -> METHOD_NOT_ALLOWED;
+      case 406 -> NOT_ACCEPTABLE;
+      case 409 -> CONFLICT;
+      case 410 -> GONE;
       case 415 -> UNSUPPORTED_MEDIA_TYPE;
+      case 422 -> VALIDATION_FAILED;
       case 429 -> TOO_MANY_REQUESTS;
+      case 503 -> SERVICE_UNAVAILABLE;
       default -> status >= 500 ? INTERNAL_ERROR : INVALID_REQUEST;
     };
   }

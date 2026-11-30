@@ -1678,6 +1678,14 @@ components:
       type: string
       enum:
         # общие
+        - INVALID_REQUEST
+        - METHOD_NOT_ALLOWED
+        - UNSUPPORTED_MEDIA_TYPE
+        - NOT_ACCEPTABLE
+        - CONFLICT
+        - GONE
+        - VALIDATION_FAILED
+        - SERVICE_UNAVAILABLE
         - UNAUTHORIZED
         - FORBIDDEN
         - NOT_FOUND
