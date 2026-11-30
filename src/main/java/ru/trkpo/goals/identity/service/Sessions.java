@@ -102,12 +102,11 @@ public class Sessions {
   }
 
   /**
-   * Проверяет, что пользователь существует и, если access-токен привязан к сеансу, что сеанс не
-   * отозван. Токены без {@code sid} поддерживаются для совместимости.
+   * Проверяет, что access-токен привязан к действующему сеансу. Токены без {@code sid}
+   * поддерживаются для совместимости: они проверяются только по подписи и сроку действия.
    */
   @Transactional(readOnly = true)
   public void requireActive(UUID userId, @Nullable UUID sessionId) {
-    currentIdentity(userId);
     requireActiveSession(userId, sessionId);
   }
 
