@@ -148,6 +148,22 @@ public class GoalStore {
         .single();
   }
 
+  public void insertDeletionSignals(UUID goalId) {
+    db.sql(
+            """
+            insert into feed.projection_deletions (publication_id, reason)
+            select p.id, cast('goal_deleted' as feed.deletion_reason)
+            from feed.publications p
+            where p.goal_id = :goalId
+            """)
+        .param("goalId", goalId)
+        .update();
+  }
+
+  public void delete(UUID goalId) {
+    db.sql("delete from goals.goals where id = :goalId").param("goalId", goalId).update();
+  }
+
   public CreatedGoal insert(UUID userId, GoalCreate goal) {
     return db.sql(
             """
