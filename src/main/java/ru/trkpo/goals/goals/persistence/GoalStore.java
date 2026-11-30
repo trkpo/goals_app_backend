@@ -14,6 +14,7 @@ import org.springframework.stereotype.Repository;
 import ru.trkpo.goals.goals.domain.CreatedGoal;
 import ru.trkpo.goals.goals.domain.GoalCreate;
 import ru.trkpo.goals.goals.domain.GoalCursor;
+import ru.trkpo.goals.goals.domain.GoalReflection;
 import ru.trkpo.goals.goals.domain.GoalSummary;
 import ru.trkpo.goals.goals.domain.GoalUpdate;
 import ru.trkpo.goals.goals.domain.GoalView;
@@ -24,7 +25,7 @@ public class GoalStore {
   private static final String VIEW_SELECT =
       """
       select g.id, g.title, g.goal_text, g.path_text, g.expected_result, g.status,
-             g.created_at, g.planned_end_at, g.version,
+             g.created_at, g.planned_end_at, g.updated_at, g.version,
              r.result as reflection_result, r.fact_text as reflection_fact_text,
              r.self_score as reflection_self_score, r.reflected_at,
              p.id as publication_id
@@ -94,6 +95,73 @@ public class GoalStore {
       spec = spec.param(entry.getKey(), entry.getValue());
     }
     spec.update();
+  }
+
+  public void updateStatus(UUID goalId, String status, Instant completedAt, Instant updatedAt) {
+    db.sql(
+            """
+            update goals.goals
+            set status = cast(:status as goals.goal_status),
+                completed_at = cast(:completedAt as timestamptz),
+                version = version + 1,
+                updated_at = cast(:updatedAt as timestamptz)
+            where id = :goalId
+            """)
+        .param("goalId", goalId)
+        .param("status", status)
+        .param(
+            "completedAt",
+            completedAt == null ? null : OffsetDateTime.ofInstant(completedAt, ZoneOffset.UTC))
+        .param("updatedAt", OffsetDateTime.ofInstant(updatedAt, ZoneOffset.UTC))
+        .update();
+  }
+
+  public void insertReflection(UUID goalId, GoalReflection reflection, Instant reflectedAt) {
+    db.sql(
+            """
+            insert into goals.reflections (goal_id, result, fact_text, self_score, reflected_at)
+            values (:goalId, cast(:result as goals.reflection_result),
+                    cast(:factText as varchar), cast(:score as smallint),
+                    cast(:reflectedAt as timestamptz))
+            """)
+        .param("goalId", goalId)
+        .param("result", reflection.result())
+        .param("factText", reflection.factText())
+        .param("score", reflection.selfScore())
+        .param("reflectedAt", OffsetDateTime.ofInstant(reflectedAt, ZoneOffset.UTC))
+        .update();
+  }
+
+  public UUID insertPublication(UUID goalId, UUID authorId, Instant publishedAt) {
+    return db.sql(
+            """
+            insert into feed.publications
+                (goal_id, author_id, visibility, published_at, created_at, updated_at)
+            values
+                (:goalId, :authorId, 'visible', :publishedAt, :publishedAt, :publishedAt)
+            returning id
+            """)
+        .param("goalId", goalId)
+        .param("authorId", authorId)
+        .param("publishedAt", OffsetDateTime.ofInstant(publishedAt, ZoneOffset.UTC))
+        .query(UUID.class)
+        .single();
+  }
+
+  public void insertDeletionSignals(UUID goalId) {
+    db.sql(
+            """
+            insert into feed.projection_deletions (publication_id, reason)
+            select p.id, cast('goal_deleted' as feed.deletion_reason)
+            from feed.publications p
+            where p.goal_id = :goalId
+            """)
+        .param("goalId", goalId)
+        .update();
+  }
+
+  public void delete(UUID goalId) {
+    db.sql("delete from goals.goals where id = :goalId").param("goalId", goalId).update();
   }
 
   public CreatedGoal insert(UUID userId, GoalCreate goal) {
@@ -201,7 +269,8 @@ public class GoalStore {
         rs.getString("reflection_fact_text"),
         score == null ? null : score.shortValue(),
         toInstant(rs.getObject("reflected_at", OffsetDateTime.class)),
-        rs.getObject("publication_id", UUID.class));
+        rs.getObject("publication_id", UUID.class),
+        toInstant(rs.getObject("updated_at", OffsetDateTime.class)));
   }
 
   private static Instant toInstant(OffsetDateTime value) {
