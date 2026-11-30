@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import ru.trkpo.goals.profiles.domain.AccountDeletion;
 import ru.trkpo.goals.profiles.domain.PublicProfile;
 
 @Repository
@@ -15,6 +16,79 @@ public class ProfileStore {
 
   public ProfileStore(JdbcClient db) {
     this.db = db;
+  }
+
+  /**
+   * Blocks sign-in and further deletion attempts. The row is kept until the cleanup job removes it
+   * so the deletion can be replayed through idempotency and audited.
+   */
+  public Optional<AccountDeletion> softDeleteUser(UUID userId) {
+    return db.sql(
+            """
+            update identity.users
+            set deleted_at = now(), updated_at = now(), version = version + 1
+            where id = :userId and deleted_at is null
+            returning deleted_at,
+                      deleted_at + interval '24 hours' as feed_cleanup_deadline
+            """)
+        .param("userId", userId)
+        .query(
+            (rs, row) ->
+                new AccountDeletion(
+                    toInstant(rs.getObject("deleted_at", OffsetDateTime.class)),
+                    toInstant(rs.getObject("feed_cleanup_deadline", OffsetDateTime.class))))
+        .optional();
+  }
+
+  /** Emits removal signals before the publication rows disappear from the truth store. */
+  public void insertAccountDeletionSignals(UUID userId) {
+    db.sql(
+            """
+            insert into feed.projection_deletions (publication_id, reason)
+            select p.id, cast('account_deleted' as feed.deletion_reason)
+            from feed.publications p
+            join goals.goals g on g.id = p.goal_id
+            where p.author_id = :userId or g.user_id = :userId
+            """)
+        .param("userId", userId)
+        .update();
+  }
+
+  /** Physically removes every row owned by the account; the user row stays soft-deleted. */
+  public void deleteAccountData(UUID userId) {
+    db.sql("delete from feed.reactions where user_id = :userId").param("userId", userId).update();
+    db.sql("delete from feed.publications where author_id = :userId")
+        .param("userId", userId)
+        .update();
+    db.sql("delete from goals.goals where user_id = :userId").param("userId", userId).update();
+    db.sql("delete from notifications.reminders where user_id = :userId")
+        .param("userId", userId)
+        .update();
+    db.sql("delete from notifications.notifications where user_id = :userId")
+        .param("userId", userId)
+        .update();
+    db.sql("delete from notifications.settings where user_id = :userId")
+        .param("userId", userId)
+        .update();
+    db.sql("delete from profiles.profiles where user_id = :userId")
+        .param("userId", userId)
+        .update();
+    db.sql("delete from identity.sessions where user_id = :userId")
+        .param("userId", userId)
+        .update();
+    db.sql("delete from identity.email_confirmation_codes where user_id = :userId")
+        .param("userId", userId)
+        .update();
+    db.sql("delete from identity.password_reset_requests where user_id = :userId")
+        .param("userId", userId)
+        .update();
+    db.sql(
+            """
+            delete from identity.auth_rate_attempts
+            where subject in (select lower(email) from identity.users where id = :userId)
+            """)
+        .param("userId", userId)
+        .update();
   }
 
   public Optional<PublicProfile> findPublicProfile(UUID userId) {
