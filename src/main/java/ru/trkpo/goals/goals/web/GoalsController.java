@@ -41,7 +41,6 @@ import tools.jackson.databind.json.JsonMapper;
 class GoalsController {
 
   private static final Set<String> VALID_STATUSES = Set.of("draft", "active", "completed");
-  private static final Set<String> REFLECTION_RESULTS = Set.of("came_true", "partially", "failed");
   private static final List<String> UPDATE_FIELDS =
       List.of("title", "goal_text", "path_text", "planned_end_at", "expected_result");
 
@@ -229,31 +228,6 @@ class GoalsController {
     if (!"active".equals(input.status()) && !"completed".equals(input.status())) {
       throw new ApiException(ErrorCode.INVALID_STATUS, "status");
     }
-    if ("active".equals(input.status())) {
-      if (input.reflection() != null) {
-        throw new ApiException(ErrorCode.INVALID_REQUEST, "reflection");
-      }
-      return;
-    }
-    if (input.reflection() == null) {
-      throw new ApiException(ErrorCode.REFLECTION_REQUIRED);
-    }
-    var reflection = input.reflection();
-    if (reflection.result() == null || !REFLECTION_RESULTS.contains(reflection.result())) {
-      throw new ApiException(ErrorCode.INVALID_REQUEST, "reflection.result");
-    }
-    if (("partially".equals(reflection.result()) || "failed".equals(reflection.result()))
-        && (reflection.factText() == null || reflection.factText().isBlank())) {
-      throw new ApiException(ErrorCode.FACT_REQUIRED, "reflection.fact_text");
-    }
-    if (reflection.factText() != null && reflection.factText().length() > 3000) {
-      throw new ApiException(ErrorCode.TEXT_TOO_LONG, "reflection.fact_text");
-    }
-    if (reflection.selfScore() == null
-        || reflection.selfScore() < 1
-        || reflection.selfScore() > 10) {
-      throw new ApiException(ErrorCode.INVALID_SCORE, "reflection.self_score");
-    }
   }
 
   private static GoalReflection reflectionOf(StatusUpdateRequest input) {
@@ -264,7 +238,7 @@ class GoalsController {
     return new GoalReflection(
         reflection.result(),
         reflection.factText(),
-        reflection.selfScore().shortValue(),
+        reflection.selfScore(),
         Boolean.TRUE.equals(reflection.publishToFeed()));
   }
 

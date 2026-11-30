@@ -97,14 +97,14 @@ public class GoalStore {
     spec.update();
   }
 
-  public void updateStatus(UUID goalId, String status, Instant completedAt) {
+  public void updateStatus(UUID goalId, String status, Instant completedAt, Instant updatedAt) {
     db.sql(
             """
             update goals.goals
             set status = cast(:status as goals.goal_status),
                 completed_at = cast(:completedAt as timestamptz),
                 version = version + 1,
-                updated_at = now()
+                updated_at = cast(:updatedAt as timestamptz)
             where id = :goalId
             """)
         .param("goalId", goalId)
@@ -112,6 +112,7 @@ public class GoalStore {
         .param(
             "completedAt",
             completedAt == null ? null : OffsetDateTime.ofInstant(completedAt, ZoneOffset.UTC))
+        .param("updatedAt", OffsetDateTime.ofInstant(updatedAt, ZoneOffset.UTC))
         .update();
   }
 
@@ -131,15 +132,18 @@ public class GoalStore {
         .update();
   }
 
-  public UUID insertPublication(UUID goalId, UUID authorId) {
+  public UUID insertPublication(UUID goalId, UUID authorId, Instant publishedAt) {
     return db.sql(
             """
-            insert into feed.publications (goal_id, author_id, visibility)
-            values (:goalId, :authorId, 'visible')
+            insert into feed.publications
+                (goal_id, author_id, visibility, published_at, created_at, updated_at)
+            values
+                (:goalId, :authorId, 'visible', :publishedAt, :publishedAt, :publishedAt)
             returning id
             """)
         .param("goalId", goalId)
         .param("authorId", authorId)
+        .param("publishedAt", OffsetDateTime.ofInstant(publishedAt, ZoneOffset.UTC))
         .query(UUID.class)
         .single();
   }
