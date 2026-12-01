@@ -160,6 +160,14 @@ public class GoalStore {
         .update();
   }
 
+  /** Публикации цели до каскадного удаления — для событий журнала audit. */
+  public List<UUID> publicationIds(UUID goalId) {
+    return db.sql("select id from feed.publications where goal_id = :goalId")
+        .param("goalId", goalId)
+        .query(UUID.class)
+        .list();
+  }
+
   public void delete(UUID goalId) {
     db.sql("delete from goals.goals where id = :goalId").param("goalId", goalId).update();
   }
