@@ -207,9 +207,31 @@ export interface paths {
         /**
          * Изменение профиля
          * @description Передаются только изменяемые поля. Новый e-mail требует подтверждения кодом (F_Prof_4),
-         *     до подтверждения сохраняется прежний адрес.
+         *     до подтверждения сохраняется прежний адрес. Подтвердите новый через
+         *     `POST /profiles/me/email/confirm`. Для новой отправки повторите PATCH после кулдауна.
+         *     `avatar_id: null` снимает аватар.
          */
         patch: operations["profilesMeUpdate"];
+        trace?: never;
+    };
+    "/api/v1/profiles/me/email/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подтверждение нового адреса профиля
+         * @description Одноразовый код из письма действует 10 минут. Успех возвращает профиль с новым адресом.
+         */
+        post: operations["profilesMeEmailConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/profiles/me/password": {
@@ -580,7 +602,7 @@ export interface components {
             request_id: string;
         };
         /** @enum {string} */
-        ErrorCode: "INVALID_REQUEST" | "METHOD_NOT_ALLOWED" | "UNSUPPORTED_MEDIA_TYPE" | "NOT_ACCEPTABLE" | "CONFLICT" | "GONE" | "VALIDATION_FAILED" | "SERVICE_UNAVAILABLE" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "REQUIRED_FIELD" | "TOO_MANY_REQUESTS" | "INTERNAL_ERROR" | "CONFIRM_REQUIRED" | "VERSION_CONFLICT" | "INVALID_EMAIL" | "WEAK_PASSWORD" | "EMAIL_TAKEN" | "INVALID_CODE" | "USER_NOT_FOUND" | "INVALID_PASSWORD" | "REFRESH_INVALID" | "RESET_TOKEN_INVALID" | "RESET_TOKEN_EXPIRED" | "NICKNAME_INVALID" | "AVATAR_INVALID" | "AVATARS_UNAVAILABLE" | "PROFILE_NOT_FOUND" | "TITLE_LENGTH" | "TEXT_TOO_LONG" | "GOAL_LOCKED" | "INVALID_STATUS" | "INVALID_STATUS_TRANSITION" | "REFLECTION_LOCKED" | "FACT_REQUIRED" | "INVALID_SCORE" | "INVALID_PLANNED_END_AT" | "INVALID_SORT" | "INVALID_RESULT" | "REFLECTION_REQUIRED" | "DRAFT_NOT_PUBLISHABLE" | "ALREADY_PUBLISHED" | "INVALID_REACTION" | "CANNOT_REACT_TO_OWN" | "STREAM_UNAVAILABLE" | "INVALID_REMIND_AFTER_DAYS" | "GOAL_ID_REQUIRED";
+        ErrorCode: "INVALID_REQUEST" | "METHOD_NOT_ALLOWED" | "UNSUPPORTED_MEDIA_TYPE" | "NOT_ACCEPTABLE" | "CONFLICT" | "GONE" | "VALIDATION_FAILED" | "SERVICE_UNAVAILABLE" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "REQUIRED_FIELD" | "TOO_MANY_REQUESTS" | "INTERNAL_ERROR" | "CONFIRM_REQUIRED" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "INVALID_EMAIL" | "WEAK_PASSWORD" | "EMAIL_TAKEN" | "INVALID_CODE" | "USER_NOT_FOUND" | "INVALID_PASSWORD" | "REFRESH_INVALID" | "RESET_TOKEN_INVALID" | "RESET_TOKEN_EXPIRED" | "NICKNAME_INVALID" | "AVATAR_INVALID" | "AVATARS_UNAVAILABLE" | "PROFILE_NOT_FOUND" | "TITLE_LENGTH" | "TEXT_TOO_LONG" | "GOAL_LOCKED" | "INVALID_STATUS" | "INVALID_STATUS_TRANSITION" | "REFLECTION_LOCKED" | "FACT_REQUIRED" | "INVALID_SCORE" | "INVALID_PLANNED_END_AT" | "INVALID_SORT" | "INVALID_RESULT" | "REFLECTION_REQUIRED" | "DRAFT_NOT_PUBLISHABLE" | "ALREADY_PUBLISHED" | "INVALID_REACTION" | "CANNOT_REACT_TO_OWN" | "STREAM_UNAVAILABLE" | "INVALID_REMIND_AFTER_DAYS" | "GOAL_ID_REQUIRED";
         /**
          * @description Курсор следующей страницы, `null` — страниц больше нет
          * @example eyJpZCI6IjEyMyJ9
@@ -715,7 +737,8 @@ export interface components {
             email: components["schemas"]["Email"];
             /** @example false */
             email_visible_to_others: boolean;
-            avatar_id: components["schemas"]["AvatarId"];
+            /** @example avatar_03 */
+            avatar_id: string | null;
             registered_at: components["schemas"]["Timestamp"];
             stats: components["schemas"]["MyStats"];
         };
@@ -730,7 +753,8 @@ export interface components {
         ProfileUpdateRequest: {
             /** @example new_nick */
             nickname?: string;
-            avatar_id?: components["schemas"]["AvatarId"];
+            /** @example avatar_03 */
+            avatar_id?: string | null;
             email?: components["schemas"]["Email"];
         };
         PasswordChangeRequest: {
@@ -1488,6 +1512,7 @@ export interface operations {
             /** @description Профиль владельца */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -1538,7 +1563,9 @@ export interface operations {
     profilesMeUpdate: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
+                /** @description ETag из последнего чтения профиля */
+                "If-Match": string;
                 /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
@@ -1554,6 +1581,7 @@ export interface operations {
             /** @description Обновлённый профиль */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -1573,6 +1601,8 @@ export interface operations {
             /** @description Конфликт с текущим состоянием */
             409: {
                 headers: {
+                    /** @description Текущая версия при VERSION_CONFLICT */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1580,6 +1610,80 @@ export interface operations {
                 };
             };
             /** @description Ошибка валидации, `field` указывает на поле формы */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Требуется If-Match */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Почта недоступна, изменение профиля откатывается */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    profilesMeEmailConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: components["schemas"]["Code"];
+                };
+            };
+        };
+        responses: {
+            /** @description Профиль с подтверждённым адресом */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyProfile"];
+                };
+            };
+            /** @description Некорректный запрос */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Адрес уже занят */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Неверный, просроченный или уже использованный код */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -365,6 +365,9 @@ paths:
       responses:
         "200":
           description: Профиль владельца
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
@@ -379,8 +382,16 @@ paths:
       summary: Изменение профиля
       description: |
         Передаются только изменяемые поля. Новый e-mail требует подтверждения кодом (F_Prof_4),
-        до подтверждения сохраняется прежний адрес.
+        до подтверждения сохраняется прежний адрес. Подтвердите новый через
+        `POST /profiles/me/email/confirm`. Для новой отправки повторите PATCH после кулдауна.
+        `avatar_id: null` снимает аватар.
       parameters:
+        - name: If-Match
+          in: header
+          required: true
+          description: ETag из последнего чтения профиля
+          schema:
+            type: string
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -391,6 +402,9 @@ paths:
       responses:
         "200":
           description: Обновлённый профиль
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
@@ -408,11 +422,18 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "409":
           description: Конфликт с текущим состоянием
+          headers:
+            ETag:
+              description: Текущая версия при VERSION_CONFLICT
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
               examples:
+                VersionConflict:
+                  $ref: "#/components/examples/VersionConflict"
                 EmailTaken:
                   $ref: "#/components/examples/EmailTaken"
         "422":
@@ -426,8 +447,20 @@ paths:
                   $ref: "#/components/examples/NicknameInvalid"
                 AvatarInvalid:
                   $ref: "#/components/examples/AvatarInvalid"
+        "428":
+          description: Требуется If-Match
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: Почта недоступна, изменение профиля откатывается
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     delete:
       tags: [profiles]
       operationId: profilesMeDelete
@@ -461,6 +494,61 @@ paths:
                   $ref: "#/components/examples/ConfirmRequired"
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/profiles/me/email/confirm:
+    post:
+      tags: [profiles]
+      operationId: profilesMeEmailConfirm
+      summary: Подтверждение нового адреса профиля
+      description: Одноразовый код из письма действует 10 минут. Успех возвращает профиль с новым адресом.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  $ref: "#/components/schemas/Code"
+      responses:
+        "200":
+          description: Профиль с подтверждённым адресом
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyProfile"
+        "400":
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Адрес уже занят
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                EmailTaken:
+                  $ref: "#/components/examples/EmailTaken"
+        "422":
+          description: Неверный, просроченный или уже использованный код
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                InvalidCode:
+                  $ref: "#/components/examples/InvalidCode"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 
   /api/v1/profiles/me/password:
     put:
@@ -1693,6 +1781,7 @@ components:
         - TOO_MANY_REQUESTS
         - INTERNAL_ERROR
         - CONFIRM_REQUIRED
+        - PRECONDITION_REQUIRED
         - VERSION_CONFLICT
         # identity
         - INVALID_EMAIL
@@ -1968,7 +2057,8 @@ components:
           type: boolean
           examples: [false]
         avatar_id:
-          $ref: "#/components/schemas/AvatarId"
+          type: [string, "null"]
+          examples: [avatar_03]
         registered_at:
           $ref: "#/components/schemas/Timestamp"
         stats:
@@ -2000,7 +2090,8 @@ components:
           maxLength: 30
           examples: [new_nick]
         avatar_id:
-          $ref: "#/components/schemas/AvatarId"
+          type: [string, "null"]
+          examples: [avatar_03]
         email:
           $ref: "#/components/schemas/Email"
 

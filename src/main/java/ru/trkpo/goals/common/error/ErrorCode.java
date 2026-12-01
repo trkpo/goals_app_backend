@@ -23,6 +23,7 @@ public enum ErrorCode {
   TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов, попробуйте позже"),
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Внутренняя ошибка, попробуйте позже"),
   CONFIRM_REQUIRED(HttpStatus.BAD_REQUEST, "Требуется подтверждение действия"),
+  PRECONDITION_REQUIRED(HttpStatus.PRECONDITION_REQUIRED, "Передайте If-Match с версией записи"),
   VERSION_CONFLICT(HttpStatus.CONFLICT, "Данные уже изменены, обновите страницу"),
   IDEMPOTENCY_CONFLICT(
       HttpStatus.CONFLICT, "Ключ идемпотентности уже использован с другим запросом"),
@@ -100,6 +101,7 @@ public enum ErrorCode {
       case 410 -> GONE;
       case 415 -> UNSUPPORTED_MEDIA_TYPE;
       case 422 -> VALIDATION_FAILED;
+      case 428 -> PRECONDITION_REQUIRED;
       case 429 -> TOO_MANY_REQUESTS;
       case 503 -> SERVICE_UNAVAILABLE;
       default -> status >= 500 ? INTERNAL_ERROR : INVALID_REQUEST;
