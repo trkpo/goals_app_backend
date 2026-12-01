@@ -24,6 +24,7 @@ public enum ErrorCode {
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Внутренняя ошибка, попробуйте позже"),
   CONFIRM_REQUIRED(HttpStatus.BAD_REQUEST, "Требуется подтверждение действия"),
   VERSION_CONFLICT(HttpStatus.CONFLICT, "Данные уже изменены, обновите страницу"),
+  PRECONDITION_REQUIRED(HttpStatus.PRECONDITION_REQUIRED, "Передайте If-Match с версией записи"),
   IDEMPOTENCY_CONFLICT(
       HttpStatus.CONFLICT, "Ключ идемпотентности уже использован с другим запросом"),
 
