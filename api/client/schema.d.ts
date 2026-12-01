@@ -1143,13 +1143,20 @@ export interface components {
          */
         IdempotencyKey: string;
         /**
-         * @description ETag из последнего чтения записи — сильный валидатор версии (`"3"`, допускается `W/"3"`).
-         *     Для `PATCH /goals/{goal_id}` обязателен, если цель не в статусе `draft`; для
-         *     `PATCH /profiles/me` обязателен всегда. Без заголовка → `428 PRECONDITION_REQUIRED`,
-         *     устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag` в ответе.
+         * @description ETag из последнего чтения цели — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+         *     Для `PATCH /goals/{goal_id}` обязателен, если цель не в статусе `draft`: условная
+         *     обязательность проверяется сервером. Без заголовка у активной или завершённой цели →
+         *     `428 PRECONDITION_REQUIRED`, устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag`.
          *     `*` не поддерживается и трактуется как отсутствие заголовка.
          */
         IfMatch: string;
+        /**
+         * @description ETag из последнего чтения профиля — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+         *     Для `PATCH /profiles/me` обязателен всегда: без заголовка → `428 PRECONDITION_REQUIRED`,
+         *     устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag` в ответе.
+         *     `*` не поддерживается и трактуется как отсутствие заголовка.
+         */
+        IfMatchRequired: string;
         Limit: number;
         /** @description Непрозрачный курсор из `next_cursor` предыдущей страницы */
         Cursor: string;
@@ -1572,15 +1579,14 @@ export interface operations {
     profilesMeUpdate: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /**
-                 * @description ETag из последнего чтения записи — сильный валидатор версии (`"3"`, допускается `W/"3"`).
-                 *     Для `PATCH /goals/{goal_id}` обязателен, если цель не в статусе `draft`; для
-                 *     `PATCH /profiles/me` обязателен всегда. Без заголовка → `428 PRECONDITION_REQUIRED`,
+                 * @description ETag из последнего чтения профиля — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+                 *     Для `PATCH /profiles/me` обязателен всегда: без заголовка → `428 PRECONDITION_REQUIRED`,
                  *     устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag` в ответе.
                  *     `*` не поддерживается и трактуется как отсутствие заголовка.
                  */
-                "If-Match"?: components["parameters"]["IfMatch"];
+                "If-Match": components["parameters"]["IfMatchRequired"];
                 /**
                  * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
                  *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
@@ -1929,10 +1935,10 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description ETag из последнего чтения записи — сильный валидатор версии (`"3"`, допускается `W/"3"`).
-                 *     Для `PATCH /goals/{goal_id}` обязателен, если цель не в статусе `draft`; для
-                 *     `PATCH /profiles/me` обязателен всегда. Без заголовка → `428 PRECONDITION_REQUIRED`,
-                 *     устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag` в ответе.
+                 * @description ETag из последнего чтения цели — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+                 *     Для `PATCH /goals/{goal_id}` обязателен, если цель не в статусе `draft`: условная
+                 *     обязательность проверяется сервером. Без заголовка у активной или завершённой цели →
+                 *     `428 PRECONDITION_REQUIRED`, устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag`.
                  *     `*` не поддерживается и трактуется как отсутствие заголовка.
                  */
                 "If-Match"?: components["parameters"]["IfMatch"];

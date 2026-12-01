@@ -386,7 +386,7 @@ paths:
         Изменение версионируется: `If-Match` с `ETag` последнего чтения обязателен, без него →
         `428 PRECONDITION_REQUIRED`, устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag`.
       parameters:
-        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IfMatchRequired"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -1293,9 +1293,20 @@ components:
       in: header
       required: false
       description: |
-        ETag из последнего чтения записи — сильный валидатор версии (`"3"`, допускается `W/"3"`).
-        Для `PATCH /goals/{goal_id}` обязателен, если цель не в статусе `draft`; для
-        `PATCH /profiles/me` обязателен всегда. Без заголовка → `428 PRECONDITION_REQUIRED`,
+        ETag из последнего чтения цели — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+        Для `PATCH /goals/{goal_id}` обязателен, если цель не в статусе `draft`: условная
+        обязательность проверяется сервером. Без заголовка у активной или завершённой цели →
+        `428 PRECONDITION_REQUIRED`, устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag`.
+        `*` не поддерживается и трактуется как отсутствие заголовка.
+      schema:
+        type: string
+    IfMatchRequired:
+      name: If-Match
+      in: header
+      required: true
+      description: |
+        ETag из последнего чтения профиля — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+        Для `PATCH /profiles/me` обязателен всегда: без заголовка → `428 PRECONDITION_REQUIRED`,
         устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag` в ответе.
         `*` не поддерживается и трактуется как отсутствие заголовка.
       schema:
