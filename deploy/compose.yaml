@@ -29,6 +29,7 @@ services:
       DB_USER: goals
       DB_PASSWORD: ${DB_PASSWORD}
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
+      AUDIT_SERVICE_TOKEN: ${AUDIT_SERVICE_TOKEN:-}
     # Задан здесь явно, чтобы зависимость caddy от app не держалась на HEALTHCHECK из образа.
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/actuator/health/readiness"]

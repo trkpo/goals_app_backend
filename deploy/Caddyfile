@@ -3,5 +3,8 @@
 {$DOMAIN} {
 	encode gzip
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	# Журнал audit — внутренний API: снаружи маршрут не существует (#64).
+	@audit path /api/v1/audit /api/v1/audit/*
+	respond @audit 404
 	reverse_proxy app:8080
 }
