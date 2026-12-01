@@ -59,7 +59,7 @@ const titleError = fieldError(error, "title");
 - Ошибки некорректных `limit` и `cursor` в `API.md` не описаны, поэтому у `GET /goals` и `GET /audit/events` нет ответа `400`.
 
 - Конверт ошибки `{ code, message, field, request_id }`, `code` — из перечня `ErrorCode`.
-- Версия записи передаётся через `ETag` / `If-Match`, устаревшая правка — `409 VERSION_CONFLICT`.
+- Версия записи: `ETag`/`If-Match` у цели и профиля; без `If-Match` правится только черновик, иначе `428 PRECONDITION_REQUIRED`, устаревшая правка — `409 VERSION_CONFLICT`.
 - `confirm` для `DELETE` передаётся в теле, как в `API.md`.
 - Фильтр `result` в ленте применяется к уже полученной странице, поэтому страница может быть короче `limit`.
 - Эндпоинт изображения аватара `GET /profiles/avatars/{avatar_id}` описан по ссылке `url` из списка аватаров.

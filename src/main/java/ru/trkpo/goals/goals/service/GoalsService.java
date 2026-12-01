@@ -60,6 +60,9 @@ public class GoalsService {
   public UpdateOutcome update(UUID goalId, UUID userId, Long expectedVersion, GoalUpdate update) {
     var locked =
         store.lock(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    if (expectedVersion == null && !"draft".equals(locked.status())) {
+      throw new ApiException(ErrorCode.PRECONDITION_REQUIRED);
+    }
     if (expectedVersion != null && expectedVersion.longValue() != locked.version()) {
       return new UpdateOutcome(null, locked.version());
     }
