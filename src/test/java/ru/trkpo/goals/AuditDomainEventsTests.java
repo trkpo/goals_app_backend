@@ -123,7 +123,7 @@ class AuditDomainEventsTests {
     mvc.perform(
             patch(GOALS + "/{goalId}", goalId)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                .header(HttpHeaders.IF_MATCH, "\"1\"")
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
