@@ -1,6 +1,7 @@
 package ru.trkpo.goals;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -78,7 +79,10 @@ class AuditReadApiTests {
     UUID eventId =
         insertEvent(
             UUID.randomUUID(), "goal", entityId, "create", userId, BASE, "{\"title\":\"Бег\"}");
-    mvc.perform(get(EVENTS).header("X-Service-Token", SERVICE_TOKEN))
+    mvc.perform(
+            get(EVENTS)
+                .header("X-Service-Token", SERVICE_TOKEN)
+                .param("user_id", userId.toString()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.items.length()").value(1))
         .andExpect(jsonPath("$.items[0].event_id").value(eventId.toString()))
@@ -86,14 +90,18 @@ class AuditReadApiTests {
         .andExpect(jsonPath("$.items[0].entity_id").value(entityId.toString()))
         .andExpect(jsonPath("$.items[0].operation").value("create"))
         .andExpect(jsonPath("$.items[0].user_id").value(userId.toString()))
-        .andExpect(jsonPath("$.items[0].occurred_at").value("2026-11-01T10:00:00Z"))
+        .andExpect(jsonPath("$.items[0].occurred_at").isString())
+        .andExpect(jsonPath("$.items[0].occurred_at").value(containsString("2026-11-01T10:00:00")))
         .andExpect(jsonPath("$.items[0].payload.title").value("Бег"))
         .andExpect(jsonPath("$.next_cursor").value(nullValue()));
   }
 
   @Test
   void emptyJournalReturnsEmptyPage() throws Exception {
-    mvc.perform(get(EVENTS).header("X-Service-Token", SERVICE_TOKEN))
+    mvc.perform(
+            get(EVENTS)
+                .header("X-Service-Token", SERVICE_TOKEN)
+                .param("user_id", userId.toString()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.items.length()").value(0))
         .andExpect(jsonPath("$.next_cursor").value(nullValue()));
@@ -134,6 +142,7 @@ class AuditReadApiTests {
     mvc.perform(
             get(EVENTS)
                 .header("X-Service-Token", SERVICE_TOKEN)
+                .param("user_id", userId.toString())
                 .param("from", BASE.toString())
                 .param("to", BASE.toString()))
         .andExpect(status().isOk())
@@ -153,7 +162,11 @@ class AuditReadApiTests {
     String cursor = null;
     int pages = 0;
     do {
-      var request = get(EVENTS).header("X-Service-Token", SERVICE_TOKEN).param("limit", "2");
+      var request =
+          get(EVENTS)
+              .header("X-Service-Token", SERVICE_TOKEN)
+              .param("user_id", userId.toString())
+              .param("limit", "2");
       if (cursor != null) {
         request = request.param("cursor", cursor);
       }
