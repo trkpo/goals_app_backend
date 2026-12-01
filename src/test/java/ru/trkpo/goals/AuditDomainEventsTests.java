@@ -400,10 +400,11 @@ class AuditDomainEventsTests {
             """
             insert into goals.goals
                 (id, user_id, title, goal_text, path_text, expected_result, status,
-                 planned_end_at, version)
+                 planned_end_at, completed_at, version)
             values
                 (:id, :userId, 'Audit goal', 'Goal text', 'Path text', 'Expected result',
-                 cast(:status as goals.goal_status), now() + interval '30 days', 1)
+                 cast(:status as goals.goal_status), now() + interval '30 days',
+                 case when :status = 'completed' then now() else null end, 1)
             """)
         .param("id", id)
         .param("userId", ownerId)
