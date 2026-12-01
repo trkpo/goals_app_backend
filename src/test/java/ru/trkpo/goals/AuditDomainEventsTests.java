@@ -74,12 +74,13 @@ class AuditDomainEventsTests {
     assertThat(entityType(goalId)).isEqualTo("goal");
     assertThat(eventUserId(goalId)).isEqualTo(userId);
     var payload = json.readTree(payload(goalId));
-    assertThat(payload.get("title").asString()).isEqualTo("Audit goal");
     assertThat(payload.get("status").asString()).isEqualTo("draft");
+    assertThat(payload.has("title")).isFalse();
+    assertThat(payload(goalId)).doesNotContain("Audit goal");
   }
 
   @Test
-  void updateGoalWritesOnlyChangedFields() throws Exception {
+  void updateGoalWritesOnlyChangedFieldNames() throws Exception {
     UUID goalId = insertGoal(userId, "draft");
     mvc.perform(
             patch(GOALS + "/{goalId}", goalId)
@@ -92,9 +93,63 @@ class AuditDomainEventsTests {
     assertThat(countEvents(goalId)).isEqualTo(1);
     assertThat(operation(goalId)).isEqualTo("update");
     var payload = json.readTree(payload(goalId));
-    assertThat(payload.get("title").asString()).isEqualTo("Updated title");
-    assertThat(payload.has("goal_text")).isFalse();
-    assertThat(payload.has("password")).isFalse();
+    assertThat(payload.get("fields").isArray()).isTrue();
+    assertThat(payload.get("fields").get(0).asString()).isEqualTo("title");
+    assertThat(payload.get("fields").size()).isEqualTo(1);
+    assertThat(payload.has("title")).isFalse();
+    assertThat(payload(goalId)).doesNotContain("Updated title");
+  }
+
+  @Test
+  void payloadNeverContainsUserText() throws Exception {
+    String body =
+        """
+        {"title":"Secret title marker","goal_text":"Secret plan marker",
+         "path_text":"Secret path marker","expected_result":"Secret result marker",
+         "planned_end_at":"2030-01-01T00:00:00Z"}
+        """;
+    MvcResult result =
+        mvc.perform(
+                post(GOALS)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body))
+            .andExpect(status().isCreated())
+            .andReturn();
+    UUID goalId =
+        UUID.fromString(
+            json.readTree(result.getResponse().getContentAsString()).get("goal_id").asString());
+
+    mvc.perform(
+            patch(GOALS + "/{goalId}", goalId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .header(HttpHeaders.IF_MATCH, "\"1\"")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"title":"New secret marker","goal_text":"New plan marker",
+                     "path_text":"New path marker","expected_result":"New result marker"}
+                    """))
+        .andExpect(status().isOk());
+
+    var payloads =
+        db.sql("select payload::text from audit.events where entity_id = :id")
+            .param("id", goalId)
+            .query(String.class)
+            .list();
+    assertThat(payloads).hasSize(2);
+    for (String payload : payloads) {
+      assertThat(payload)
+          .doesNotContain(
+              "Secret title marker",
+              "Secret plan marker",
+              "Secret path marker",
+              "Secret result marker",
+              "New secret marker",
+              "New plan marker",
+              "New path marker",
+              "New result marker");
+    }
   }
 
   @Test

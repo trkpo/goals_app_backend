@@ -12,8 +12,8 @@
 
 | Операция | Событие | `payload` |
 |---|---|---|
-| `POST /goals` | `goal` / `create` | `title`, `status` |
-| `PATCH /goals/{id}` (непустое изменение) | `goal` / `update` | только изменённые поля: `title`, `goal_text`, `path_text`, `expected_result`, `planned_end_at` |
+| `POST /goals` | `goal` / `create` | `status` |
+| `PATCH /goals/{id}` (непустое изменение) | `goal` / `update` | `fields` — имена изменённых полей (`title`, `goal_text`, `path_text`, `expected_result`, `planned_end_at`), без значений |
 | `PATCH /goals/{id}/status` | `goal` / `update` | `status` |
 | Публикация при завершении (`publish_to_feed: true`) | `post` / `create` | `goal_id` |
 | `DELETE /goals/{id}` | `post` / `delete` по каждой публикации цели, затем `goal` / `delete` | `goal_id` у публикации; `{}` у цели |
@@ -21,7 +21,10 @@
 | `POST /identity/auth/refresh` | `session` / `create` нового сеанса и `session` / `update` прежнего | `{}`; `replaced_by_id` |
 
 `user_id` события — пользователь, выполнивший операцию. В `payload` не попадают пароли, коды
-подтверждения и токены: передаются только перечисленные выше поля.
+подтверждения, токены и **пользовательский текст** (заголовки, тексты цели, ожидаемый результат):
+записи журнала неизменяемы и переживают удаление аккаунта, поэтому для фиксации факта изменения
+достаточно имён полей и служебных значений вроде статуса. Это закреплено тестом
+`payloadNeverContainsUserText`.
 
 ## Что не записывается
 

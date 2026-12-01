@@ -2,7 +2,7 @@ package ru.trkpo.goals.goals.service;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,12 +40,14 @@ public class GoalsService {
   @Transactional
   public CreatedGoal create(UUID userId, GoalCreate goal) {
     var created = store.insert(userId, goal);
+    // В журнал не попадает пользовательский текст: записи неизменяемы и переживают удаление
+    // аккаунта.
     audit.record(
         userId,
         AuditLog.EntityType.GOAL,
         created.id(),
         AuditLog.Operation.CREATE,
-        Map.of("title", goal.title(), "status", created.status()));
+        Map.of("status", created.status()));
     return created;
   }
 
@@ -95,24 +97,25 @@ public class GoalsService {
     return new UpdateOutcome(view, null);
   }
 
+  /** Только имена изменённых полей: значения — пользовательский текст, в журнал не попадают. */
   private static Map<String, Object> changedFields(GoalUpdate update) {
-    var payload = new LinkedHashMap<String, Object>();
+    var fields = new ArrayList<String>();
     if (update.title() != null) {
-      payload.put("title", update.title());
+      fields.add("title");
     }
     if (update.goalText() != null) {
-      payload.put("goal_text", update.goalText());
+      fields.add("goal_text");
     }
     if (update.pathText() != null) {
-      payload.put("path_text", update.pathText());
+      fields.add("path_text");
     }
     if (update.expectedResult() != null) {
-      payload.put("expected_result", update.expectedResult());
+      fields.add("expected_result");
     }
     if (update.plannedEndAt() != null) {
-      payload.put("planned_end_at", update.plannedEndAt().toString());
+      fields.add("planned_end_at");
     }
-    return payload;
+    return Map.of("fields", fields);
   }
 
   @Transactional
