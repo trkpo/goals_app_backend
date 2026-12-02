@@ -10,6 +10,7 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,7 +59,8 @@ public class Sessions {
     UUID sessionId = store.createSession(userId, hash(refresh), REFRESH_TTL);
     audit.record(
         userId, AuditLog.EntityType.SESSION, sessionId, AuditLog.Operation.CREATE, Map.of());
-    return new Login(credentials.identity(), new Grant(accessTokens.issue(userId), refresh));
+    return new Login(
+        credentials.identity(), new Grant(accessTokens.issue(userId, sessionId), refresh));
   }
 
   private IdentityStore.Credentials authenticate(String email, String password) {
@@ -108,7 +110,7 @@ public class Sessions {
         previous.id(),
         AuditLog.Operation.UPDATE,
         Map.of("replaced_by_id", replacementId.toString()));
-    return new Grant(accessTokens.issue(previous.userId()), replacement);
+    return new Grant(accessTokens.issue(previous.userId(), replacementId), replacement);
   }
 
   @Transactional(readOnly = true)
@@ -116,6 +118,27 @@ public class Sessions {
     return store
         .findConfirmedIdentity(id)
         .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
+  }
+
+  /**
+   * Проверяет, что access-токен привязан к действующему сеансу. Токены без {@code sid}
+   * поддерживаются для совместимости: они проверяются только по подписи и сроку действия.
+   */
+  @Transactional(readOnly = true)
+  public void requireActive(UUID userId, @Nullable UUID sessionId) {
+    requireActiveSession(userId, sessionId);
+  }
+
+  /** Отзывает все сеансы пользователя, кроме текущего. */
+  @Transactional
+  public int revokeOtherSessions(UUID userId, UUID sessionId) {
+    return store.revokeOtherSessions(userId, sessionId);
+  }
+
+  private void requireActiveSession(UUID userId, @Nullable UUID sessionId) {
+    if (sessionId != null && !store.isActiveSession(userId, sessionId)) {
+      throw new ApiException(ErrorCode.UNAUTHORIZED);
+    }
   }
 
   private String newRefreshToken() {

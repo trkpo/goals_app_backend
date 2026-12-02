@@ -177,6 +177,34 @@ public class IdentityStore {
         .update();
   }
 
+  public boolean isActiveSession(UUID userId, UUID sessionId) {
+    return db.sql(
+            """
+            select exists (
+                select 1
+                from identity.sessions
+                where id = :id and user_id = :userId
+                  and revoked_at is null and expires_at > clock_timestamp()
+            )
+            """)
+        .param("id", sessionId)
+        .param("userId", userId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  public int revokeOtherSessions(UUID userId, UUID keepSessionId) {
+    return db.sql(
+            """
+            update identity.sessions
+            set revoked_at = now(), updated_at = now()
+            where user_id = :userId and id <> :keepSessionId and revoked_at is null
+            """)
+        .param("userId", userId)
+        .param("keepSessionId", keepSessionId)
+        .update();
+  }
+
   public int revokeAllSessions(UUID userId) {
     return db.sql(
             """
