@@ -31,7 +31,7 @@ public class FeedService {
       @Nullable String cursor,
       @Nullable UUID viewerId) {
     var decoded = FeedCursorCodec.decode(cursor, sort);
-    var rows = store.findPage(sort, viewerId, decoded, limit + 1);
+    var rows = store.findPage(sort, result, viewerId, decoded, limit + 1);
     boolean hasMore = rows.size() > limit;
     var page = hasMore ? rows.subList(0, limit) : rows;
     String nextCursor = null;
@@ -46,12 +46,7 @@ public class FeedService {
               last.publicationId());
     }
 
-    List<FeedItem> items =
-        result == null
-            ? List.copyOf(page)
-            : page.stream().filter(item -> result.equals(item.result())).toList();
-
-    return new FeedPage(items, nextCursor);
+    return new FeedPage(List.copyOf(page), nextCursor);
   }
 
   public static void validateResult(@Nullable String result) {

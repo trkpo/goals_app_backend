@@ -120,6 +120,37 @@ class FeedListTests {
   }
 
   @Test
+  void resultFilterAppliesBeforePagination() throws Exception {
+    UUID author = insertUser(BASE_TIME, null);
+    UUID newestFailed =
+        insertPublication(author, "failed", "First failure", 4, BASE_TIME.plusHours(3));
+    insertPublication(author, "came_true", null, 7, BASE_TIME.plusHours(2));
+    UUID olderFailed =
+        insertPublication(author, "failed", "Second failure", 5, BASE_TIME.plusHours(1));
+
+    MvcResult first =
+        mvc.perform(get(FEED).param("sort", "newest").param("result", "failed").param("limit", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].publication_id").value(newestFailed.toString()))
+            .andExpect(jsonPath("$.items[0].result").value("failed"))
+            .andReturn();
+    String cursor =
+        json.readTree(first.getResponse().getContentAsString()).get("next_cursor").asString();
+
+    mvc.perform(
+            get(FEED)
+                .param("sort", "newest")
+                .param("result", "failed")
+                .param("limit", "1")
+                .param("cursor", cursor))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].publication_id").value(olderFailed.toString()))
+        .andExpect(jsonPath("$.items[0].result").value("failed"));
+  }
+
+  @Test
   void cursorPaginatesWithoutDuplicates() throws Exception {
     UUID author = insertUser(BASE_TIME, null);
     insertPublication(author, "came_true", null, 7, BASE_TIME);

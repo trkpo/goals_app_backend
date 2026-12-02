@@ -24,7 +24,11 @@ public class FeedStore {
   }
 
   public List<FeedItem> findPage(
-      String sort, @Nullable UUID viewerId, @Nullable FeedCursor cursor, int limit) {
+      String sort,
+      @Nullable String result,
+      @Nullable UUID viewerId,
+      @Nullable FeedCursor cursor,
+      int limit) {
     boolean popular = "popular".equals(sort);
     StringBuilder sql =
         new StringBuilder(
@@ -52,6 +56,11 @@ public class FeedStore {
             """);
     Map<String, Object> params = new LinkedHashMap<>();
     params.put("viewerId", viewerId);
+
+    if (result != null) {
+      sql.append(" and r.result = cast(:result as goals.reflection_result)");
+      params.put("result", result);
+    }
 
     if (cursor != null && !popular) {
       String operator = "oldest".equals(sort) ? ">" : "<";
