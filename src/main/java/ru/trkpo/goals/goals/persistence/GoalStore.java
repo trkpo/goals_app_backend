@@ -172,6 +172,14 @@ public class GoalStore {
     db.sql("delete from goals.goals where id = :goalId").param("goalId", goalId).update();
   }
 
+  public boolean lockActiveOwner(UUID userId) {
+    return db.sql("select id from identity.users where id = :id and deleted_at is null for share")
+        .param("id", userId)
+        .query(UUID.class)
+        .optional()
+        .isPresent();
+  }
+
   public CreatedGoal insert(UUID userId, GoalCreate goal) {
     return db.sql(
             """
