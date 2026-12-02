@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -84,6 +85,25 @@ class RegistrationTests {
     assertThat(row.get("ttl")).isEqualTo(600);
     assertThat(passwords.matches(PASSWORD, (String) row.get("password_hash"))).isTrue();
     assertThat(passwords.matches(code.getValue(), (String) row.get("code_hash"))).isTrue();
+
+    mvc.perform(
+            post("/api/v1/identity/email/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("email", email, "code", code.getValue()))))
+        .andExpect(status().isOk());
+    var login =
+        mvc.perform(
+                post("/api/v1/identity/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsBytes(Map.of("email", email, "password", PASSWORD))))
+            .andExpect(status().isOk())
+            .andReturn();
+    String token =
+        json.readTree(login.getResponse().getContentAsByteArray()).get("access_token").asString();
+
+    mvc.perform(get("/api/v1/profiles/{userId}", userId).header("Authorization", "Bearer " + token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.nickname").value("Пользователь"));
   }
 
   @Test
@@ -106,6 +126,21 @@ class RegistrationTests {
     mvc.perform(register(email.toUpperCase(Locale.ROOT), PASSWORD))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("EMAIL_TAKEN"));
+    verify(mail).sendConfirmation(eq(email), anyString());
+  }
+
+  @Test
+  void registrationStartsCooldownForResendingConfirmationCode() throws Exception {
+    String email = newEmail();
+    mvc.perform(register(email, PASSWORD)).andExpect(status().isCreated());
+
+    mvc.perform(
+            post("/api/v1/identity/email/confirm/resend")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("email", email))))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists("Retry-After"))
+        .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
     verify(mail).sendConfirmation(eq(email), anyString());
   }
 
