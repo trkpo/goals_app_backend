@@ -91,6 +91,17 @@ erDiagram
 
 Индексы: `(user_id, created_at DESC)`; частичный уникальный `(user_id)` при `consumed_at IS NULL`. Пара `reset_token_hash` и `reset_token_expires_at` заполняется одновременно (CHECK).
 
+### `identity.password_recovery_events`
+
+| Поле | Тип | Ограничения |
+|------|-----|-------------|
+| `id` | `uuid` | PK |
+| `email` | `varchar(254)` | NOT NULL, нормализованный адрес |
+| `action` | `varchar(16)` | NOT NULL: `request`, `verify` |
+| `created_at` | `timestamptz` | NOT NULL |
+
+Используется для лимитов F_Auth_13 (не более 3 проверок кода в минуту) и F_Auth_14 (новый код не чаще раза в 5 минут). События пишутся в отдельной транзакции под advisory-lock по e-mail, поэтому лимиты соблюдаются всеми репликами сервиса. Индекс `(email, action, created_at)` обслуживает подсчёт попыток в окне.
+
 ### `identity.sessions`
 
 | Поле | Тип | Ограничения |
@@ -122,7 +133,7 @@ erDiagram
 
 ### `identity.profile_email_changes`
 
-Миграция `V6_3__profile_email_changes.sql` хранит один ожидающий запрос на пользователя.
+Миграция `V7_2__profile_email_changes.sql` хранит один ожидающий запрос на пользователя.
 `user_id` — первичный ключ и FK на `identity.users` с `ON DELETE CASCADE`. В записи хранятся новый
 `email`, хеш шестизначного кода `code_hash` и срок действия `expires_at`. Следующая отправка
 заменяет запись, успешное подтверждение удаляет её в транзакции обновления адреса и версии профиля.
@@ -375,6 +386,7 @@ API `profiles.me.get` читает статистику из таблиц цел
 | `identity.sessions` | нет | да |
 | `identity.email_confirmation_codes` | нет | нет |
 | `identity.password_reset_requests` | нет | нет |
+| `identity.password_recovery_events` | нет | нет |
 | `profiles.avatars` | да | да |
 | `profiles.profiles` | да | да |
 | `goals.goals` | да | да |

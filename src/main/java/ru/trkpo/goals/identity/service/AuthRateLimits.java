@@ -33,7 +33,12 @@ public class AuthRateLimits {
   // Call before checking whether the address exists, to keep the cooldown response uniform.
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void recordCodeRequest(CodePurpose purpose, String email) {
-    reserve("send:" + purpose.name(), subject(email), 1, 300);
+    reserve(
+        "send:" + purpose.name(),
+        subject(email),
+        1,
+        300,
+        "Новый код можно запросить не чаще одного раза в 5 минут");
   }
 
   void checkLogin(String email) {
@@ -45,11 +50,19 @@ public class AuthRateLimits {
   }
 
   private void reserve(String bucket, String subject, int limit, int seconds) {
-    check(bucket, subject, limit);
+    reserve(bucket, subject, limit, seconds, null);
+  }
+
+  private void reserve(String bucket, String subject, int limit, int seconds, String limitMessage) {
+    check(bucket, subject, limit, limitMessage);
     record(bucket, subject, seconds);
   }
 
   private void check(String bucket, String subject, int limit) {
+    check(bucket, subject, limit, null);
+  }
+
+  private void check(String bucket, String subject, int limit, String limitMessage) {
     // Serialize each bucket across application instances until the surrounding transaction ends.
     db.sql("select pg_advisory_xact_lock(hashtextextended(:key, 937461))")
         .param("key", bucket + ":" + subject)
@@ -75,7 +88,7 @@ public class AuthRateLimits {
         expires -> {
           var remaining = java.time.Duration.between(now, expires);
           long seconds = remaining.toSeconds() + (remaining.getNano() == 0 ? 0 : 1);
-          throw new RateLimitException(seconds);
+          throw new RateLimitException(seconds, limitMessage);
         });
   }
 
