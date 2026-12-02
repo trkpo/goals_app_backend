@@ -101,6 +101,7 @@ public enum ErrorCode {
       case 410 -> GONE;
       case 415 -> UNSUPPORTED_MEDIA_TYPE;
       case 422 -> VALIDATION_FAILED;
+      case 428 -> PRECONDITION_REQUIRED;
       case 429 -> TOO_MANY_REQUESTS;
       case 503 -> SERVICE_UNAVAILABLE;
       default -> status >= 500 ? INTERNAL_ERROR : INVALID_REQUEST;

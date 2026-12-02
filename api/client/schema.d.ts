@@ -207,11 +207,33 @@ export interface paths {
         /**
          * Изменение профиля
          * @description Передаются только изменяемые поля. Новый e-mail требует подтверждения кодом (F_Prof_4),
-         *     до подтверждения сохраняется прежний адрес.
+         *     до подтверждения сохраняется прежний адрес. Подтвердите новый через
+         *     `POST /profiles/me/email/confirm`. Для новой отправки повторите PATCH после кулдауна.
+         *     `avatar_id: null` снимает аватар.
          *     Изменение версионируется: `If-Match` с `ETag` последнего чтения обязателен, без него →
          *     `428 PRECONDITION_REQUIRED`, устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag`.
          */
         patch: operations["profilesMeUpdate"];
+        trace?: never;
+    };
+    "/api/v1/profiles/me/email/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подтверждение нового адреса профиля
+         * @description Одноразовый код из письма действует 10 минут. Успех возвращает профиль с новым адресом.
+         */
+        post: operations["profilesMeEmailConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/profiles/me/password": {
@@ -721,7 +743,8 @@ export interface components {
             email: components["schemas"]["Email"];
             /** @example false */
             email_visible_to_others: boolean;
-            avatar_id: components["schemas"]["AvatarId"];
+            /** @example avatar_03 */
+            avatar_id: string | null;
             registered_at: components["schemas"]["Timestamp"];
             stats: components["schemas"]["MyStats"];
         };
@@ -736,7 +759,8 @@ export interface components {
         ProfileUpdateRequest: {
             /** @example new_nick */
             nickname?: string;
-            avatar_id?: components["schemas"]["AvatarId"];
+            /** @example avatar_03 */
+            avatar_id?: string | null;
             email?: components["schemas"]["Email"];
         };
         PasswordChangeRequest: {
@@ -1643,6 +1667,71 @@ export interface operations {
                 };
             };
             428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            /** @description Почта недоступна, изменение профиля откатывается */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    profilesMeEmailConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: components["schemas"]["Code"];
+                };
+            };
+        };
+        responses: {
+            /** @description Профиль с подтверждённым адресом */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyProfile"];
+                };
+            };
+            /** @description Некорректный запрос */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Адрес уже занят */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Неверный, просроченный или уже использованный код */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             429: components["responses"]["TooManyRequests"];
         };
     };

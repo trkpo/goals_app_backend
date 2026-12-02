@@ -131,6 +131,13 @@ erDiagram
 неистёкшие попытки. Фоновое задание раз в минуту удаляет до 1000 просроченных
 записей, а запись новой попытки дополнительно очищает до 100.
 
+### `identity.profile_email_changes`
+
+Миграция `V7_2__profile_email_changes.sql` хранит один ожидающий запрос на пользователя.
+`user_id` — первичный ключ и FK на `identity.users` с `ON DELETE CASCADE`. В записи хранятся новый
+`email`, хеш шестизначного кода `code_hash` и срок действия `expires_at`. Следующая отправка
+заменяет запись, успешное подтверждение удаляет её в транзакции обновления адреса и версии профиля.
+
 ## 4. Домен profiles
 
 Владелец: сервис `profiles`.
@@ -162,7 +169,7 @@ erDiagram
 | `created_at` | `timestamptz` | NOT NULL |
 | `updated_at` | `timestamptz` | NOT NULL |
 
-`average_self_score` не хранится отдельно: это `self_score_total / completed_goals`, округлённое до одного знака; при `completed_goals = 0` отдаётся `0.0` (F_Prof_8). Счётчики обновляются в той же транзакции, что и сохранение итога (API `profiles.me.get`).
+API `profiles.me.get` читает статистику из таблиц целей, итогов и публикаций. `average_self_score` округляется до одного знака и равен `0.0`, если завершённых целей нет (F_Prof_8).
 
 Индексы: `lower(nickname)` для поиска и сортировки; `avatar_id` для выбора по аватару.
 
@@ -343,6 +350,7 @@ erDiagram
 | `goals.goals` | итог, публикация, реакции публикации, напоминание, уведомление |
 | `feed.publications` | реакции |
 | `profiles.avatars` | `avatar_id` в профилях становится `NULL` |
+| `identity.profile_email_changes` | удаляется каскадом при физическом удалении пользователя |
 | `audit.events` | не удаляется; `user_id` хранится без FK |
 
 `ON DELETE CASCADE` срабатывает только при физическом `DELETE` строки-владельца. Поэтому контракт `DELETE /api/v1/profiles/me` выполняется не обновлением `deleted_at`, а явной транзакцией сервиса:
