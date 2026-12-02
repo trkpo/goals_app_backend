@@ -6,7 +6,11 @@ public final class RateLimitException extends ApiException {
   private final long retryAfterSeconds;
 
   public RateLimitException(long retryAfterSeconds) {
-    super(ErrorCode.TOO_MANY_REQUESTS);
+    this(retryAfterSeconds, null);
+  }
+
+  public RateLimitException(long retryAfterSeconds, String message) {
+    super(ErrorCode.TOO_MANY_REQUESTS, null, message);
     this.retryAfterSeconds = retryAfterSeconds;
   }
 
