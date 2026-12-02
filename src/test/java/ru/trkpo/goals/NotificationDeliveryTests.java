@@ -2,6 +2,7 @@ package ru.trkpo.goals;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
@@ -83,6 +84,24 @@ class NotificationDeliveryTests {
 
     assertThat(emailStatus(goalId)).isEqualTo("sent");
     verify(mailSender).send(any(SimpleMailMessage.class));
+  }
+
+  @Test
+  void persistsNotificationBeforeSendingEmail() {
+    enableEmailDuplication();
+    insertReminder(goalId, userId, OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+    doAnswer(
+            invocation -> {
+              assertThat(notificationCount(goalId)).isEqualTo(1);
+              assertThat(reminderEnabled(goalId)).isFalse();
+              return null;
+            })
+        .when(mailSender)
+        .send(any(SimpleMailMessage.class));
+
+    assertThat(delivery.processDue()).isEqualTo(1);
+
+    assertThat(emailStatus(goalId)).isEqualTo("sent");
   }
 
   @Test

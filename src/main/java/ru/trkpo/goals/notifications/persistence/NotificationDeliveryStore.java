@@ -76,6 +76,21 @@ public class NotificationDeliveryStore {
         .update();
   }
 
+  public void updateEmailStatus(UUID goalId, String status, Instant updatedAt) {
+    db.sql(
+            """
+            update notifications.notifications
+            set email_status = cast(:status as notifications.email_delivery_status),
+                version = version + 1,
+                updated_at = cast(:updatedAt as timestamptz)
+            where goal_id = :goalId
+            """)
+        .param("goalId", goalId)
+        .param("status", status)
+        .param("updatedAt", OffsetDateTime.ofInstant(updatedAt, ZoneOffset.UTC))
+        .update();
+  }
+
   public void disableReminder(UUID goalId, Instant updatedAt) {
     db.sql(
             """
