@@ -23,6 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import ru.trkpo.goals.identity.service.AccessTokens;
 
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(
@@ -39,6 +40,7 @@ class PasswordChangeApiTests {
 
   @Autowired private MockMvc mvc;
   @Autowired private JdbcClient db;
+  @Autowired private AccessTokens accessTokens;
   @Autowired private PasswordEncoder passwordEncoder;
 
   private UUID userId;
@@ -91,6 +93,20 @@ class PasswordChangeApiTests {
 
     loginExpectingInvalidPassword(CURRENT_PASSWORD);
     login(NEW_PASSWORD);
+  }
+
+  @Test
+  void legacyTokenMustBeRefreshedBeforeChangingPassword() throws Exception {
+    Login current = login(CURRENT_PASSWORD);
+    String legacyToken = accessTokens.issue(userId).value();
+
+    mvc.perform(change(legacyToken, CURRENT_PASSWORD, NEW_PASSWORD))
+        .andExpect(status().isUnauthorized());
+
+    assertThat(passwordMatches(CURRENT_PASSWORD)).isTrue();
+    assertThat(version()).isZero();
+    mvc.perform(post("/api/v1/identity/auth/refresh").cookie(current.refresh()))
+        .andExpect(status().isOk());
   }
 
   @Test

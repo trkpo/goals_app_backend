@@ -7,12 +7,14 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.trkpo.goals.audit.service.AuditLog;
 import ru.trkpo.goals.common.error.ApiException;
 import ru.trkpo.goals.common.error.ErrorCode;
 import ru.trkpo.goals.identity.domain.Identity;
@@ -28,17 +30,20 @@ public class Sessions {
   private final PasswordEncoder passwords;
   private final AccessTokens accessTokens;
   private final AuthRateLimits rateLimits;
+  private final AuditLog audit;
   private final SecureRandom random = new SecureRandom();
 
   public Sessions(
       IdentityStore store,
       PasswordEncoder passwords,
       AccessTokens accessTokens,
-      AuthRateLimits rateLimits) {
+      AuthRateLimits rateLimits,
+      AuditLog audit) {
     this.store = store;
     this.passwords = passwords;
     this.accessTokens = accessTokens;
     this.rateLimits = rateLimits;
+    this.audit = audit;
   }
 
   public record Grant(AccessTokens.Token access, String refresh) {}
@@ -52,6 +57,8 @@ public class Sessions {
     UUID userId = credentials.identity().id();
     String refresh = newRefreshToken();
     UUID sessionId = store.createSession(userId, hash(refresh), REFRESH_TTL);
+    audit.record(
+        userId, AuditLog.EntityType.SESSION, sessionId, AuditLog.Operation.CREATE, Map.of());
     return new Login(
         credentials.identity(), new Grant(accessTokens.issue(userId, sessionId), refresh));
   }
@@ -91,6 +98,18 @@ public class Sessions {
     String replacement = newRefreshToken();
     UUID replacementId = store.createSession(previous.userId(), hash(replacement), REFRESH_TTL);
     store.markReplaced(previous.id(), replacementId);
+    audit.record(
+        previous.userId(),
+        AuditLog.EntityType.SESSION,
+        replacementId,
+        AuditLog.Operation.CREATE,
+        Map.of());
+    audit.record(
+        previous.userId(),
+        AuditLog.EntityType.SESSION,
+        previous.id(),
+        AuditLog.Operation.UPDATE,
+        Map.of("replaced_by_id", replacementId.toString()));
     return new Grant(accessTokens.issue(previous.userId(), replacementId), replacement);
   }
 
@@ -110,17 +129,9 @@ public class Sessions {
     requireActiveSession(userId, sessionId);
   }
 
-  /**
-   * Отзывает все сеансы пользователя, кроме текущего. Если текущий сеанс неизвестен, отзываются все
-   * сеансы.
-   *
-   * @return количество отозванных сеансов
-   */
+  /** Отзывает все сеансы пользователя, кроме текущего. */
   @Transactional
-  public int revokeOtherSessions(UUID userId, @Nullable UUID sessionId) {
-    if (sessionId == null) {
-      return store.revokeAllSessions(userId);
-    }
+  public int revokeOtherSessions(UUID userId, UUID sessionId) {
     return store.revokeOtherSessions(userId, sessionId);
   }
 

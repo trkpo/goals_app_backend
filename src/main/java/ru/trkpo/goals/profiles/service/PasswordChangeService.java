@@ -33,6 +33,10 @@ public class PasswordChangeService {
       @Nullable UUID currentSessionId,
       @Nullable String currentPassword,
       @Nullable String newPassword) {
+    if (currentSessionId == null) {
+      throw new ApiException(ErrorCode.UNAUTHORIZED);
+    }
+
     var credentials =
         identityStore
             .lockCredentials(userId)

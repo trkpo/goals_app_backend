@@ -10,6 +10,7 @@ import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.handler.MappedInterceptor;
+import ru.trkpo.goals.audit.service.AuditServiceToken;
 import ru.trkpo.goals.common.error.ApiException;
 import ru.trkpo.goals.common.error.ErrorCode;
 import ru.trkpo.goals.identity.service.AccessTokens;
@@ -22,12 +23,14 @@ public class AuthenticationWebConfiguration {
   public static final String AUTHENTICATED_SESSION = "ru.trkpo.goals.auth.sessionId";
 
   @Bean
-  MappedInterceptor bearerAuthentication(AccessTokens tokens, Sessions sessions) {
+  MappedInterceptor bearerAuthentication(
+      AccessTokens tokens, Sessions sessions, AuditServiceToken auditToken) {
     return new MappedInterceptor(
-        new String[] {"/api/v1/**"}, new BearerAuthentication(tokens, sessions));
+        new String[] {"/api/v1/**"}, new BearerAuthentication(tokens, sessions, auditToken));
   }
 
-  private record BearerAuthentication(AccessTokens tokens, Sessions sessions)
+  private record BearerAuthentication(
+      AccessTokens tokens, Sessions sessions, AuditServiceToken auditToken)
       implements HandlerInterceptor {
 
     private static final String BEARER = "Bearer ";
@@ -46,8 +49,11 @@ public class AuthenticationWebConfiguration {
         return true;
       }
       if (route.startsWith("/api/v1/audit/")) {
-        // Audit requires a separate service credential and is closed until it is implemented.
-        throw new ApiException(ErrorCode.FORBIDDEN);
+        // Internal API: a service credential, not a user session. Unset token closes the route.
+        if (!auditToken.matches(request.getHeader("X-Service-Token"))) {
+          throw new ApiException(ErrorCode.UNAUTHORIZED);
+        }
+        return true;
       }
 
       Enumeration<String> headers = request.getHeaders(HttpHeaders.AUTHORIZATION);
