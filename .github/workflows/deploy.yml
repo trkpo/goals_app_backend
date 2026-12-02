@@ -87,6 +87,7 @@ jobs:
       SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       AUTH_JWT_SECRET: ${{ secrets.AUTH_JWT_SECRET }}
+      AUDIT_SERVICE_TOKEN: ${{ secrets.AUDIT_SERVICE_TOKEN }}
       DOMAIN: ${{ vars.DOMAIN }}
       IMAGE_TAG: ${{ needs.image.outputs.tag }}
       DEPLOY_DIR: /opt/goals-app
@@ -126,6 +127,12 @@ jobs:
               exit 1
             fi
           fi
+          case "$AUDIT_SERVICE_TOKEN" in
+            *\'*|*\\*|*$'\n'*)
+              echo "::error::AUDIT_SERVICE_TOKEN не должен содержать апостроф, обратную косую черту и переводы строк"
+              exit 1
+              ;;
+          esac
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
@@ -153,6 +160,7 @@ jobs:
             echo "DOMAIN=$DOMAIN"
             printf "DB_PASSWORD='%s'\n" "$DB_PASSWORD"
             printf "AUTH_JWT_SECRET='%s'\n" "$AUTH_JWT_SECRET"
+            printf "AUDIT_SERVICE_TOKEN='%s'\n" "$AUDIT_SERVICE_TOKEN"
           } | ssh target "umask 077 && cat > $DEPLOY_DIR/.env"
 
       - name: Start

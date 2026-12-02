@@ -2,13 +2,17 @@ package ru.trkpo.goals.goals.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.trkpo.goals.audit.service.AuditLog;
 import ru.trkpo.goals.common.error.ApiException;
 import ru.trkpo.goals.common.error.ErrorCode;
+import ru.trkpo.goals.feed.service.FeedChangeNotifier;
 import ru.trkpo.goals.goals.domain.CreatedGoal;
 import ru.trkpo.goals.goals.domain.GoalCreate;
 import ru.trkpo.goals.goals.domain.GoalPage;
@@ -16,6 +20,7 @@ import ru.trkpo.goals.goals.domain.GoalReflection;
 import ru.trkpo.goals.goals.domain.GoalUpdate;
 import ru.trkpo.goals.goals.domain.GoalView;
 import ru.trkpo.goals.goals.persistence.GoalStore;
+import ru.trkpo.goals.notifications.service.NotificationService;
 
 @Service
 public class GoalsService {
@@ -26,15 +31,36 @@ public class GoalsService {
 
   private final GoalStore store;
   private final Clock clock;
+  private final AuditLog audit;
+  private final FeedChangeNotifier feedChanges;
+  private final NotificationService notifications;
 
-  public GoalsService(GoalStore store, Clock clock) {
+  public GoalsService(
+      GoalStore store,
+      Clock clock,
+      AuditLog audit,
+      FeedChangeNotifier feedChanges,
+      NotificationService notifications) {
     this.store = store;
     this.clock = clock;
+    this.audit = audit;
+    this.feedChanges = feedChanges;
+    this.notifications = notifications;
   }
 
   @Transactional
   public CreatedGoal create(UUID userId, GoalCreate goal) {
-    return store.insert(userId, goal);
+    var created = store.insert(userId, goal);
+    // В журнал не попадает пользовательский текст: записи неизменяемы и переживают удаление
+    // аккаунта.
+    audit.record(
+        userId,
+        AuditLog.EntityType.GOAL,
+        created.id(),
+        AuditLog.Operation.CREATE,
+        Map.of("status", created.status()));
+    notifications.syncGoalReminder(created.id());
+    return created;
   }
 
   @Transactional(readOnly = true)
@@ -60,6 +86,9 @@ public class GoalsService {
   public UpdateOutcome update(UUID goalId, UUID userId, Long expectedVersion, GoalUpdate update) {
     var locked =
         store.lock(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    if (expectedVersion == null && !"draft".equals(locked.status())) {
+      throw new ApiException(ErrorCode.PRECONDITION_REQUIRED);
+    }
     if (expectedVersion != null && expectedVersion.longValue() != locked.version()) {
       return new UpdateOutcome(null, locked.version());
     }
@@ -71,10 +100,38 @@ public class GoalsService {
     }
     if (!update.empty()) {
       store.update(goalId, update);
+      audit.record(
+          userId,
+          AuditLog.EntityType.GOAL,
+          goalId,
+          AuditLog.Operation.UPDATE,
+          changedFields(update));
+      feedChanges.changedAfterCommit();
     }
     var view =
         store.findView(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     return new UpdateOutcome(view, null);
+  }
+
+  /** Только имена изменённых полей: значения — пользовательский текст, в журнал не попадают. */
+  private static Map<String, Object> changedFields(GoalUpdate update) {
+    var fields = new ArrayList<String>();
+    if (update.title() != null) {
+      fields.add("title");
+    }
+    if (update.goalText() != null) {
+      fields.add("goal_text");
+    }
+    if (update.pathText() != null) {
+      fields.add("path_text");
+    }
+    if (update.expectedResult() != null) {
+      fields.add("expected_result");
+    }
+    if (update.plannedEndAt() != null) {
+      fields.add("planned_end_at");
+    }
+    return Map.of("fields", fields);
   }
 
   @Transactional
@@ -92,6 +149,13 @@ public class GoalsService {
           throw new ApiException(ErrorCode.INVALID_REQUEST, "reflection");
         }
         store.updateStatus(goalId, "active", null, now);
+        audit.record(
+            userId,
+            AuditLog.EntityType.GOAL,
+            goalId,
+            AuditLog.Operation.UPDATE,
+            Map.of("status", "active"));
+        notifications.syncGoalReminder(goalId);
       }
       case "active" -> {
         if (!"completed".equals(targetStatus)) {
@@ -100,8 +164,21 @@ public class GoalsService {
         validateReflection(reflection);
         store.insertReflection(goalId, reflection, now);
         store.updateStatus(goalId, "completed", now, now);
+        audit.record(
+            userId,
+            AuditLog.EntityType.GOAL,
+            goalId,
+            AuditLog.Operation.UPDATE,
+            Map.of("status", "completed"));
         if (reflection.publishToFeed()) {
-          store.insertPublication(goalId, userId, now);
+          UUID publicationId = store.insertPublication(goalId, userId, now);
+          audit.record(
+              userId,
+              AuditLog.EntityType.POST,
+              publicationId,
+              AuditLog.Operation.CREATE,
+              Map.of("goal_id", goalId.toString()));
+          feedChanges.changedAfterCommit();
         }
       }
       case "completed" -> {
@@ -118,8 +195,19 @@ public class GoalsService {
   @Transactional
   public void delete(UUID goalId, UUID userId) {
     store.lock(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    var publicationIds = store.publicationIds(goalId);
     store.insertDeletionSignals(goalId);
     store.delete(goalId);
+    for (UUID publicationId : publicationIds) {
+      audit.record(
+          userId,
+          AuditLog.EntityType.POST,
+          publicationId,
+          AuditLog.Operation.DELETE,
+          Map.of("goal_id", goalId.toString()));
+    }
+    audit.record(userId, AuditLog.EntityType.GOAL, goalId, AuditLog.Operation.DELETE, Map.of());
+    feedChanges.changedAfterCommit();
   }
 
   private static void validateReflection(GoalReflection reflection) {

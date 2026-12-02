@@ -17,7 +17,7 @@ class ErrorCodeTests {
   @Test
   void forStatusFallsBackToGenericCodes() {
     assertThat(ErrorCode.forStatus(400)).isEqualTo(ErrorCode.INVALID_REQUEST);
-    assertThat(ErrorCode.forStatus(406)).isEqualTo(ErrorCode.INVALID_REQUEST);
-    assertThat(ErrorCode.forStatus(503)).isEqualTo(ErrorCode.INTERNAL_ERROR);
+    assertThat(ErrorCode.forStatus(418)).isEqualTo(ErrorCode.INVALID_REQUEST);
+    assertThat(ErrorCode.forStatus(502)).isEqualTo(ErrorCode.INTERNAL_ERROR);
   }
 }

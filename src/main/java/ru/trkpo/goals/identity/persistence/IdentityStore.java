@@ -23,6 +23,111 @@ public class IdentityStore {
 
   public record RefreshSession(UUID id, UUID userId) {}
 
+  public Optional<Identity> createPendingUser(String email, String passwordHash) {
+    return db.sql(
+            """
+            with pending_user as (
+              insert into identity.users (email, password_hash)
+              values (:email, :passwordHash)
+              on conflict (lower(email)) where deleted_at is null do nothing
+              returning id, email, email_confirmed_at, created_at
+            ), new_profile as (
+              insert into profiles.profiles (user_id, nickname)
+              select id, 'Пользователь' from pending_user
+              returning user_id
+            )
+            select u.id, u.email, u.email_confirmed_at, u.created_at
+            from pending_user u join new_profile p on p.user_id = u.id
+            """)
+        .param("email", email)
+        .param("passwordHash", passwordHash)
+        .query((rs, row) -> identity(rs))
+        .optional();
+  }
+
+  public record EmailConfirmationTarget(UUID id, String email, boolean emailConfirmed) {}
+
+  public record ConfirmationCode(UUID id, String codeHash) {}
+
+  public Optional<EmailConfirmationTarget> findEmailConfirmationTarget(String email) {
+    return db.sql(
+            """
+            select id, email, email_confirmed_at
+            from identity.users
+            where lower(email) = lower(:email) and deleted_at is null
+            """)
+        .param("email", email)
+        .query(
+            (rs, row) ->
+                new EmailConfirmationTarget(
+                    rs.getObject("id", UUID.class),
+                    rs.getString("email"),
+                    rs.getObject("email_confirmed_at") != null))
+        .optional();
+  }
+
+  public Optional<ConfirmationCode> lockActiveConfirmationCode(UUID userId) {
+    return db.sql(
+            """
+            select id, code_hash
+            from identity.email_confirmation_codes
+            where user_id = :userId and consumed_at is null and expires_at > clock_timestamp()
+            for update
+            """)
+        .param("userId", userId)
+        .query(
+            (rs, row) ->
+                new ConfirmationCode(rs.getObject("id", UUID.class), rs.getString("code_hash")))
+        .optional();
+  }
+
+  public void invalidateActiveConfirmationCodes(UUID userId) {
+    db.sql(
+            """
+            update identity.email_confirmation_codes
+            set consumed_at = clock_timestamp()
+            where user_id = :userId and consumed_at is null
+            """)
+        .param("userId", userId)
+        .update();
+  }
+
+  public void saveConfirmationCode(UUID userId, String codeHash, Duration ttl) {
+    db.sql(
+            """
+            insert into identity.email_confirmation_codes (user_id, code_hash, expires_at)
+            values (:userId, :codeHash, clock_timestamp() + make_interval(secs => :seconds))
+            """)
+        .param("userId", userId)
+        .param("codeHash", codeHash)
+        .param("seconds", ttl.toSeconds())
+        .update();
+  }
+
+  public void consumeConfirmationCode(UUID id) {
+    db.sql(
+            """
+            update identity.email_confirmation_codes
+            set consumed_at = clock_timestamp()
+            where id = :id and consumed_at is null
+            """)
+        .param("id", id)
+        .update();
+  }
+
+  public void markEmailConfirmed(UUID userId) {
+    db.sql(
+            """
+            update identity.users
+            set email_confirmed_at = coalesce(email_confirmed_at, clock_timestamp()),
+                updated_at = clock_timestamp(),
+                version = version + 1
+            where id = :id and deleted_at is null
+            """)
+        .param("id", userId)
+        .update();
+  }
+
   public Optional<Credentials> findCredentials(String email) {
     return db.sql(
             """
@@ -45,6 +150,42 @@ public class IdentityStore {
         .param("id", userId)
         .query((rs, row) -> identity(rs))
         .optional();
+  }
+
+  public Optional<Credentials> lockCredentials(UUID userId) {
+    return db.sql(
+            """
+            select id, email, email_confirmed_at, created_at, password_hash
+            from identity.users
+            where id = :id and deleted_at is null and email_confirmed_at is not null
+            for update
+            """)
+        .param("id", userId)
+        .query((rs, row) -> new Credentials(identity(rs), rs.getString("password_hash")))
+        .optional();
+  }
+
+  public void updatePassword(UUID userId, String passwordHash) {
+    db.sql(
+            """
+            update identity.users
+            set password_hash = :hash, version = version + 1, updated_at = now()
+            where id = :id and deleted_at is null
+            """)
+        .param("hash", passwordHash)
+        .param("id", userId)
+        .update();
+  }
+
+  public int revokeAllSessions(UUID userId) {
+    return db.sql(
+            """
+            update identity.sessions
+            set revoked_at = now(), updated_at = now()
+            where user_id = :userId and revoked_at is null
+            """)
+        .param("userId", userId)
+        .update();
   }
 
   public Optional<RefreshSession> lockActiveSession(String hash) {
