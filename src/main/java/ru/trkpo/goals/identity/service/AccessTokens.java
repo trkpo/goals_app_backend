@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -43,27 +44,42 @@ public class AccessTokens {
 
   public record Token(String value, long expiresIn) {}
 
+  public record Claims(UUID userId, @Nullable UUID sessionId) {}
+
   public Token issue(UUID userId) {
+    return issue(userId, null);
+  }
+
+  public Token issue(UUID userId, @Nullable UUID sessionId) {
     Instant now = Instant.now();
-    JwtClaimsSet claims =
+    var builder =
         JwtClaimsSet.builder()
             .issuer(ISSUER)
             .subject(userId.toString())
             .issuedAt(now)
             .expiresAt(now.plus(TTL))
-            .id(UUID.randomUUID().toString())
-            .build();
-    String value = encoder.encode(JwtEncoderParameters.from(HEADER, claims)).getTokenValue();
+            .id(UUID.randomUUID().toString());
+    if (sessionId != null) {
+      builder.claim("sid", sessionId.toString());
+    }
+    String value =
+        encoder.encode(JwtEncoderParameters.from(HEADER, builder.build())).getTokenValue();
     return new Token(value, TTL.toSeconds());
   }
 
   public UUID authenticate(String token) {
+    return authenticateClaims(token).userId();
+  }
+
+  public Claims authenticateClaims(String token) {
     try {
       var jwt = decoder.decode(token);
       if (jwt.getExpiresAt() == null || jwt.getSubject() == null) {
         throw new ApiException(ErrorCode.UNAUTHORIZED);
       }
-      return UUID.fromString(jwt.getSubject());
+      String sid = jwt.getClaimAsString("sid");
+      return new Claims(
+          UUID.fromString(jwt.getSubject()), sid == null ? null : UUID.fromString(sid));
     } catch (JwtException | IllegalArgumentException exception) {
       throw new ApiException(ErrorCode.UNAUTHORIZED);
     }
