@@ -84,10 +84,14 @@ public class NotificationStore {
             """
             insert into notifications.reminders
                 (goal_id, user_id, enabled, remind_after_days, scheduled_at, updated_at)
-            values
-                (:goalId, :userId, :enabled, cast(:days as smallint),
-                 case when :enabled then now() + (:days * interval '1 day') else null end,
-                 cast(:updatedAt as timestamptz))
+            select
+                :goalId, :userId, :enabled, cast(:days as smallint),
+                case when :enabled and g.status = 'active'
+                     then g.created_at + (:days * interval '1 day')
+                     else null end,
+                cast(:updatedAt as timestamptz)
+            from goals.goals g
+            where g.id = :goalId
             on conflict (goal_id) do update set
                 enabled = excluded.enabled,
                 remind_after_days = excluded.remind_after_days,
@@ -102,5 +106,42 @@ public class NotificationStore {
         .param("updatedAt", OffsetDateTime.ofInstant(updatedAt, ZoneOffset.UTC))
         .update();
     return new GoalReminder(goalId, enabled, remindAfterDays, null);
+  }
+
+  public void ensureReminder(UUID goalId, Instant now) {
+    db.sql(
+            """
+            insert into notifications.reminders
+                (goal_id, user_id, enabled, remind_after_days, scheduled_at, updated_at)
+            select g.id, g.user_id, true, null, null, cast(:now as timestamptz)
+            from goals.goals g
+            where g.id = :goalId
+            on conflict (goal_id) do nothing
+            """)
+        .param("goalId", goalId)
+        .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
+        .update();
+  }
+
+  public void scheduleReminder(UUID goalId, Instant now) {
+    db.sql(
+            """
+            update notifications.reminders r
+            set scheduled_at =
+                    g.created_at
+                        + (coalesce(r.remind_after_days, s.default_remind_after_days, 1)
+                           * interval '1 day'),
+                version = r.version + 1,
+                updated_at = cast(:now as timestamptz)
+            from goals.goals g
+            left join notifications.settings s on s.user_id = g.user_id
+            where r.goal_id = :goalId
+              and g.id = r.goal_id
+              and r.enabled = true
+              and g.status = 'active'
+            """)
+        .param("goalId", goalId)
+        .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
+        .update();
   }
 }

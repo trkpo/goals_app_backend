@@ -7,7 +7,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import ru.trkpo.goals.goals.domain.GoalCreate;
+import ru.trkpo.goals.goals.service.GoalsService;
 import ru.trkpo.goals.identity.service.AccessTokens;
 
 @Import(TestcontainersConfiguration.class)
@@ -33,6 +37,7 @@ class NotificationSettingsTests {
   @Autowired private MockMvc mvc;
   @Autowired private JdbcClient db;
   @Autowired private AccessTokens tokens;
+  @Autowired private GoalsService goals;
 
   private UUID userId;
   private UUID otherId;
@@ -130,6 +135,7 @@ class NotificationSettingsTests {
     assertThat(reminderEnabled(goalId)).isTrue();
     assertThat(reminderDays(goalId)).isEqualTo(3);
     assertThat(reminderScheduledAt(goalId)).isNotNull();
+    assertThat(scheduledOffsetSeconds(goalId)).isEqualTo(3 * 24 * 60 * 60L);
   }
 
   @Test
@@ -146,6 +152,74 @@ class NotificationSettingsTests {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.remind_after_days").value(5));
     assertThat(reminderDays(goalId)).isEqualTo(5);
+    assertThat(scheduledOffsetSeconds(goalId)).isEqualTo(5 * 24 * 60 * 60L);
+  }
+
+  @Test
+  void creatingGoalCreatesEnabledReminderWithScheduleFromCreationDate() {
+    var created =
+        goals.create(
+            userId,
+            new GoalCreate(
+                "Default reminder goal",
+                "Goal text",
+                "Path text",
+                "Expected result",
+                Instant.now().plus(30, ChronoUnit.DAYS),
+                true));
+
+    assertThat(reminderEnabled(created.id())).isTrue();
+    assertThat(reminderCount(created.id())).isEqualTo(1);
+    assertThat(scheduledOffsetSeconds(created.id())).isEqualTo(24 * 60 * 60L);
+  }
+
+  @Test
+  void draftReminderIsScheduledOnActivation() {
+    var created =
+        goals.create(
+            userId,
+            new GoalCreate(
+                "Draft reminder goal",
+                "Goal text",
+                "Path text",
+                "Expected result",
+                Instant.now().plus(30, ChronoUnit.DAYS),
+                false));
+
+    assertThat(reminderEnabled(created.id())).isTrue();
+    assertThat(reminderScheduledAt(created.id())).isNull();
+
+    goals.updateStatus(created.id(), userId, "active", null);
+
+    assertThat(reminderScheduledAt(created.id())).isNotNull();
+
+    var createdAt =
+        db.sql("select created_at from goals.goals where id = :goalId")
+            .param("goalId", created.id())
+            .query(OffsetDateTime.class)
+            .single();
+    var scheduledAt = reminderScheduledAt(created.id());
+    assertThat(scheduledAt.toInstant()).isEqualTo(createdAt.toInstant().plus(1, ChronoUnit.DAYS));
+  }
+
+  @Test
+  void disabledDraftReminderStaysDisabledOnActivation() throws Exception {
+    var created =
+        goals.create(
+            userId,
+            new GoalCreate(
+                "Disabled reminder goal",
+                "Goal text",
+                "Path text",
+                "Expected result",
+                Instant.now().plus(30, ChronoUnit.DAYS),
+                false));
+
+    mvc.perform(activityRequest(token, created.id(), false, null)).andExpect(status().isOk());
+    goals.updateStatus(created.id(), userId, "active", null);
+
+    assertThat(reminderEnabled(created.id())).isFalse();
+    assertThat(reminderScheduledAt(created.id())).isNull();
   }
 
   @Test
@@ -267,6 +341,18 @@ class NotificationSettingsTests {
         .query(OffsetDateTime.class)
         .optional()
         .orElse(null);
+  }
+
+  private long scheduledOffsetSeconds(UUID goalId) {
+    return db.sql(
+            """
+            select cast(extract(epoch from (scheduled_at - created_at)) as bigint)
+            from notifications.reminders
+            where goal_id = :goalId
+            """)
+        .param("goalId", goalId)
+        .query(Long.class)
+        .single();
   }
 
   private int reminderCount(UUID goalId) {
