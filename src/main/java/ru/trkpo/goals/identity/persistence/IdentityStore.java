@@ -23,6 +23,28 @@ public class IdentityStore {
 
   public record RefreshSession(UUID id, UUID userId) {}
 
+  public Optional<Identity> createPendingUser(String email, String passwordHash) {
+    return db.sql(
+            """
+            with pending_user as (
+              insert into identity.users (email, password_hash)
+              values (:email, :passwordHash)
+              on conflict (lower(email)) where deleted_at is null do nothing
+              returning id, email, email_confirmed_at, created_at
+            ), new_profile as (
+              insert into profiles.profiles (user_id, nickname)
+              select id, 'Пользователь' from pending_user
+              returning user_id
+            )
+            select u.id, u.email, u.email_confirmed_at, u.created_at
+            from pending_user u join new_profile p on p.user_id = u.id
+            """)
+        .param("email", email)
+        .param("passwordHash", passwordHash)
+        .query((rs, row) -> identity(rs))
+        .optional();
+  }
+
   public record EmailConfirmationTarget(UUID id, String email, boolean emailConfirmed) {}
 
   public record ConfirmationCode(UUID id, String codeHash) {}

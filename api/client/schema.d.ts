@@ -1199,7 +1199,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Учётная запись создана, код подтверждения отправлен */
+            /** @description Учётная запись создана, результат отправки кода указан в ответе */
             201: {
                 headers: {
                     [name: string]: unknown;

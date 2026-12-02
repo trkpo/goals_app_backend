@@ -54,7 +54,7 @@ paths:
               $ref: "#/components/schemas/RegisterRequest"
       responses:
         "201":
-          description: Учётная запись создана, код подтверждения отправлен
+          description: Учётная запись создана, результат отправки кода указан в ответе
           content:
             application/json:
               schema:
@@ -79,6 +79,8 @@ paths:
               examples:
                 EmailTaken:
                   $ref: "#/components/examples/EmailTaken"
+                IdempotencyConflict:
+                  $ref: "#/components/examples/IdempotencyConflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1377,6 +1379,12 @@ components:
         code: EMAIL_TAKEN
         message: "Этот e-mail уже зарегистрирован"
         field: email
+        request_id: 7f3c2a1e-5b7d-4f0e-9a51-0c2d7e1b9f44
+    IdempotencyConflict:
+      summary: IDEMPOTENCY_CONFLICT
+      value:
+        code: IDEMPOTENCY_CONFLICT
+        message: "Ключ идемпотентности уже использован с другим запросом"
         request_id: 7f3c2a1e-5b7d-4f0e-9a51-0c2d7e1b9f44
     InvalidCode:
       summary: INVALID_CODE
