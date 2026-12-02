@@ -22,13 +22,20 @@ class IdentityCleanup {
   void deletePurgedAccounts() {
     db.sql(
             """
-            delete from identity.users
-            where ctid in (
-                select ctid from identity.users
+            with ready_accounts as (
+                select id from identity.users
                 where deleted_at is not null
                   and deleted_at <= clock_timestamp() - interval '24 hours'
                 order by deleted_at limit 1000 for update skip locked
+            ), removal_signals as (
+                insert into feed.projection_deletions (publication_id, reason)
+                select p.id, 'account_deleted'::feed.deletion_reason
+                from feed.publications p
+                join goals.goals g on g.id = p.goal_id
+                where p.author_id in (select id from ready_accounts)
+                   or g.user_id in (select id from ready_accounts)
             )
+            delete from identity.users where id in (select id from ready_accounts)
             """)
         .update();
   }

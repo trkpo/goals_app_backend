@@ -40,6 +40,13 @@ public class ProfileStore {
         .optional();
   }
 
+  public void lockAccountGoals(UUID userId) {
+    db.sql("select id from goals.goals where user_id = :userId order by id for update")
+        .param("userId", userId)
+        .query(UUID.class)
+        .list();
+  }
+
   /** Emits removal signals before the publication rows disappear from the truth store. */
   public void insertAccountDeletionSignals(UUID userId) {
     db.sql(

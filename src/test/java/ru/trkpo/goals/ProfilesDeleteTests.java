@@ -3,6 +3,7 @@ package ru.trkpo.goals;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -153,6 +154,28 @@ class ProfilesDeleteTests {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("PROFILE_NOT_FOUND"));
+  }
+
+  @Test
+  void deletedAccountCannotCreateGoalsWithAnUnexpiredToken() throws Exception {
+    mvc.perform(deleteAccount("{\"confirm\":true}")).andExpect(status().isAccepted());
+
+    mvc.perform(
+            post("/api/v1/goals")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {
+                      "title": "Проверка удаления",
+                      "goal_text": "Проверить доступ",
+                      "path_text": "Создать цель",
+                      "expected_result": "Доступ отклонён",
+                      "planned_end_at": "2099-01-01T00:00:00Z"
+                    }
+                    """))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
   }
 
   @Test

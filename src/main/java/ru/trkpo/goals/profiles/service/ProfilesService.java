@@ -27,6 +27,7 @@ public class ProfilesService {
   public AccountDeletion deleteAccount(UUID userId) {
     var deletion =
         store.softDeleteUser(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
+    store.lockAccountGoals(userId);
     store.insertAccountDeletionSignals(userId);
     store.deleteAccountData(userId);
     return deletion;

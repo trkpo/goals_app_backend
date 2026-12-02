@@ -50,6 +50,9 @@ public class GoalsService {
 
   @Transactional
   public CreatedGoal create(UUID userId, GoalCreate goal) {
+    if (!store.lockActiveOwner(userId)) {
+      throw new ApiException(ErrorCode.UNAUTHORIZED);
+    }
     var created = store.insert(userId, goal);
     // В журнал не попадает пользовательский текст: записи неизменяемы и переживают удаление
     // аккаунта.
