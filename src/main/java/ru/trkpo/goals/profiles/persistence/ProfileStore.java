@@ -98,6 +98,13 @@ public class ProfileStore {
             """)
         .param("userId", userId)
         .update();
+    db.sql(
+            """
+            delete from identity.password_recovery_events
+            where email in (select lower(email) from identity.users where id = :userId)
+            """)
+        .param("userId", userId)
+        .update();
   }
 
   public Optional<PublicProfile> findPublicProfile(UUID userId) {

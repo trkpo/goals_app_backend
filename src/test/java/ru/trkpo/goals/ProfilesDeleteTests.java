@@ -70,6 +70,13 @@ class ProfilesDeleteTests {
     insertPasswordResetRequest(userId);
     insertNotificationSettings(userId);
     insertAuthRateAttempt(userId);
+    db.sql(
+            """
+            insert into identity.password_recovery_events (email, action, created_at)
+            values (:email, 'request', now())
+            """)
+        .param("email", userEmail())
+        .update();
     token = tokens.issue(userId).value();
   }
 
@@ -99,6 +106,8 @@ class ProfilesDeleteTests {
     assertThat(count("identity.email_confirmation_codes", "user_id = :id", userId)).isZero();
     assertThat(count("identity.password_reset_requests", "user_id = :id", userId)).isZero();
     assertThat(countByEmail("identity.auth_rate_attempts", "subject = :email", userEmail()))
+        .isZero();
+    assertThat(countByEmail("identity.password_recovery_events", "email = :email", userEmail()))
         .isZero();
 
     assertThat(
