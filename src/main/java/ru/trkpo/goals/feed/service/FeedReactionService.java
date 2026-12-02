@@ -15,10 +15,12 @@ public class FeedReactionService {
 
   private final FeedReactionStore store;
   private final Clock clock;
+  private final FeedChangeNotifier feedChanges;
 
-  public FeedReactionService(FeedReactionStore store, Clock clock) {
+  public FeedReactionService(FeedReactionStore store, Clock clock, FeedChangeNotifier feedChanges) {
     this.store = store;
     this.clock = clock;
+    this.feedChanges = feedChanges;
   }
 
   @Transactional
@@ -39,6 +41,7 @@ public class FeedReactionService {
       store.upsertReaction(publicationId, userId, reaction, Instant.now(clock));
     }
 
+    feedChanges.changedAfterCommit();
     return store.state(publicationId, userId);
   }
 
@@ -46,5 +49,6 @@ public class FeedReactionService {
   public void delete(UUID publicationId, UUID userId) {
     store.lockPublication(publicationId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     store.deleteReaction(publicationId, userId);
+    feedChanges.changedAfterCommit();
   }
 }

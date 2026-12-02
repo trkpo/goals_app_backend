@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.trkpo.goals.audit.service.AuditLog;
 import ru.trkpo.goals.common.error.ApiException;
 import ru.trkpo.goals.common.error.ErrorCode;
+import ru.trkpo.goals.feed.service.FeedChangeNotifier;
 import ru.trkpo.goals.goals.domain.CreatedGoal;
 import ru.trkpo.goals.goals.domain.GoalCreate;
 import ru.trkpo.goals.goals.domain.GoalPage;
@@ -31,13 +32,19 @@ public class GoalsService {
   private final GoalStore store;
   private final Clock clock;
   private final AuditLog audit;
+  private final FeedChangeNotifier feedChanges;
   private final NotificationService notifications;
 
   public GoalsService(
-      GoalStore store, Clock clock, AuditLog audit, NotificationService notifications) {
+      GoalStore store,
+      Clock clock,
+      AuditLog audit,
+      FeedChangeNotifier feedChanges,
+      NotificationService notifications) {
     this.store = store;
     this.clock = clock;
     this.audit = audit;
+    this.feedChanges = feedChanges;
     this.notifications = notifications;
   }
 
@@ -99,6 +106,7 @@ public class GoalsService {
           goalId,
           AuditLog.Operation.UPDATE,
           changedFields(update));
+      feedChanges.changedAfterCommit();
     }
     var view =
         store.findView(goalId, userId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
@@ -170,6 +178,7 @@ public class GoalsService {
               publicationId,
               AuditLog.Operation.CREATE,
               Map.of("goal_id", goalId.toString()));
+          feedChanges.changedAfterCommit();
         }
       }
       case "completed" -> {
@@ -198,6 +207,7 @@ public class GoalsService {
           Map.of("goal_id", goalId.toString()));
     }
     audit.record(userId, AuditLog.EntityType.GOAL, goalId, AuditLog.Operation.DELETE, Map.of());
+    feedChanges.changedAfterCommit();
   }
 
   private static void validateReflection(GoalReflection reflection) {
