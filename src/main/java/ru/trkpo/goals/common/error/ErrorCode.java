@@ -23,8 +23,8 @@ public enum ErrorCode {
   TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "Слишком много запросов, попробуйте позже"),
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Внутренняя ошибка, попробуйте позже"),
   CONFIRM_REQUIRED(HttpStatus.BAD_REQUEST, "Требуется подтверждение действия"),
-  PRECONDITION_REQUIRED(HttpStatus.PRECONDITION_REQUIRED, "Передайте If-Match с версией записи"),
   VERSION_CONFLICT(HttpStatus.CONFLICT, "Данные уже изменены, обновите страницу"),
+  PRECONDITION_REQUIRED(HttpStatus.PRECONDITION_REQUIRED, "Передайте If-Match с версией записи"),
   IDEMPOTENCY_CONFLICT(
       HttpStatus.CONFLICT, "Ключ идемпотентности уже использован с другим запросом"),
 

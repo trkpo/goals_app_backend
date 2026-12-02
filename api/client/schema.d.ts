@@ -210,6 +210,8 @@ export interface paths {
          *     до подтверждения сохраняется прежний адрес. Подтвердите новый через
          *     `POST /profiles/me/email/confirm`. Для новой отправки повторите PATCH после кулдауна.
          *     `avatar_id: null` снимает аватар.
+         *     Изменение версионируется: `If-Match` с `ETag` последнего чтения обязателен, без него →
+         *     `428 PRECONDITION_REQUIRED`, устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag`.
          */
         patch: operations["profilesMeUpdate"];
         trace?: never;
@@ -365,7 +367,9 @@ export interface paths {
          * Изменение цели
          * @description В черновике можно менять все поля, этим же запросом работает автосохранение (F_Goal_13).
          *     У активной цели `goal_text` менять нельзя → `409 GOAL_LOCKED` (F_Goal_6).
-         *     Устаревшая правка (версия из `If-Match` не совпала) → `409 VERSION_CONFLICT`.
+         *     Без `If-Match` можно править только черновик; для активной и завершённой цели заголовок
+         *     обязателен, иначе → `428 PRECONDITION_REQUIRED`.
+         *     Устаревшая правка (версия из `If-Match` не совпала) → `409 VERSION_CONFLICT` с актуальным `ETag`.
          *     Статус меняется только через `PATCH /goals/{goal_id}/status`.
          */
         patch: operations["goalsUpdate"];
@@ -477,6 +481,8 @@ export interface paths {
          * Реакция на публикацию
          * @description Одна реакция на пользователя (F_Feed_6). Другой тип заменяет реакцию, тот же тип — снимает её (F_Feed_7).
          *     На свою публикацию реагировать нельзя → `403 CANNOT_REACT_TO_OWN`.
+         *     Повтор без `Idempotency-Key` переключает реакцию, поэтому для безопасного повтора после
+         *     сетевой ошибки передавайте один и тот же ключ: сохранённый ответ вернётся без изменения реакции.
          */
         put: operations["feedReactionsSet"];
         post?: never;
@@ -602,7 +608,7 @@ export interface components {
             request_id: string;
         };
         /** @enum {string} */
-        ErrorCode: "INVALID_REQUEST" | "METHOD_NOT_ALLOWED" | "UNSUPPORTED_MEDIA_TYPE" | "NOT_ACCEPTABLE" | "CONFLICT" | "GONE" | "VALIDATION_FAILED" | "SERVICE_UNAVAILABLE" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "REQUIRED_FIELD" | "TOO_MANY_REQUESTS" | "INTERNAL_ERROR" | "CONFIRM_REQUIRED" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "INVALID_EMAIL" | "WEAK_PASSWORD" | "EMAIL_TAKEN" | "INVALID_CODE" | "USER_NOT_FOUND" | "INVALID_PASSWORD" | "REFRESH_INVALID" | "RESET_TOKEN_INVALID" | "RESET_TOKEN_EXPIRED" | "NICKNAME_INVALID" | "AVATAR_INVALID" | "AVATARS_UNAVAILABLE" | "PROFILE_NOT_FOUND" | "TITLE_LENGTH" | "TEXT_TOO_LONG" | "GOAL_LOCKED" | "INVALID_STATUS" | "INVALID_STATUS_TRANSITION" | "REFLECTION_LOCKED" | "FACT_REQUIRED" | "INVALID_SCORE" | "INVALID_PLANNED_END_AT" | "INVALID_SORT" | "INVALID_RESULT" | "REFLECTION_REQUIRED" | "DRAFT_NOT_PUBLISHABLE" | "ALREADY_PUBLISHED" | "INVALID_REACTION" | "CANNOT_REACT_TO_OWN" | "STREAM_UNAVAILABLE" | "INVALID_REMIND_AFTER_DAYS" | "GOAL_ID_REQUIRED";
+        ErrorCode: "INVALID_REQUEST" | "METHOD_NOT_ALLOWED" | "UNSUPPORTED_MEDIA_TYPE" | "NOT_ACCEPTABLE" | "CONFLICT" | "GONE" | "VALIDATION_FAILED" | "SERVICE_UNAVAILABLE" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "REQUIRED_FIELD" | "TOO_MANY_REQUESTS" | "INTERNAL_ERROR" | "CONFIRM_REQUIRED" | "VERSION_CONFLICT" | "PRECONDITION_REQUIRED" | "INVALID_CURSOR" | "IDEMPOTENCY_CONFLICT" | "INVALID_EMAIL" | "WEAK_PASSWORD" | "EMAIL_TAKEN" | "INVALID_CODE" | "USER_NOT_FOUND" | "INVALID_PASSWORD" | "REFRESH_INVALID" | "RESET_TOKEN_INVALID" | "RESET_TOKEN_EXPIRED" | "NICKNAME_INVALID" | "AVATAR_INVALID" | "AVATARS_UNAVAILABLE" | "PROFILE_NOT_FOUND" | "TITLE_LENGTH" | "TEXT_TOO_LONG" | "GOAL_LOCKED" | "INVALID_STATUS" | "INVALID_STATUS_TRANSITION" | "REFLECTION_LOCKED" | "FACT_REQUIRED" | "INVALID_SCORE" | "INVALID_PLANNED_END_AT" | "INVALID_SORT" | "INVALID_RESULT" | "REFLECTION_REQUIRED" | "DRAFT_NOT_PUBLISHABLE" | "ALREADY_PUBLISHED" | "INVALID_REACTION" | "CANNOT_REACT_TO_OWN" | "STREAM_UNAVAILABLE" | "INVALID_REMIND_AFTER_DAYS" | "GOAL_ID_REQUIRED";
         /**
          * @description Курсор следующей страницы, `null` — страниц больше нет
          * @example eyJpZCI6IjEyMyJ9
@@ -1126,6 +1132,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description Не передан `If-Match` — для этой операции версия записи обязательна */
+        PreconditionRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description Внутренняя ошибка, детали клиенту не раскрываются */
         InternalError: {
             headers: {
@@ -1145,10 +1160,27 @@ export interface components {
         };
     };
     parameters: {
-        /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+        /**
+         * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+         *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+         *     Ошибки 4xx/5xx не сохраняются.
+         */
         IdempotencyKey: string;
-        /** @description ETag из ответа на чтение цели — признак версии. При несовпадении → `409 VERSION_CONFLICT` */
+        /**
+         * @description ETag из последнего чтения цели — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+         *     Для `PATCH /goals/{goal_id}` обязателен, если цель не в статусе `draft`: условная
+         *     обязательность проверяется сервером. Без заголовка у активной или завершённой цели →
+         *     `428 PRECONDITION_REQUIRED`, устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag`.
+         *     `*` не поддерживается и трактуется как отсутствие заголовка.
+         */
         IfMatch: string;
+        /**
+         * @description ETag из последнего чтения профиля — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+         *     Для `PATCH /profiles/me` обязателен всегда: без заголовка → `428 PRECONDITION_REQUIRED`,
+         *     устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag` в ответе.
+         *     `*` не поддерживается и трактуется как отсутствие заголовка.
+         */
+        IfMatchRequired: string;
         Limit: number;
         /** @description Непрозрачный курсор из `next_cursor` предыдущей страницы */
         Cursor: string;
@@ -1175,7 +1207,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -1527,7 +1563,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -1564,9 +1604,18 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag из последнего чтения профиля */
-                "If-Match": string;
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description ETag из последнего чтения профиля — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+                 *     Для `PATCH /profiles/me` обязателен всегда: без заголовка → `428 PRECONDITION_REQUIRED`,
+                 *     устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag` в ответе.
+                 *     `*` не поддерживается и трактуется как отсутствие заголовка.
+                 */
+                "If-Match": components["parameters"]["IfMatchRequired"];
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -1601,8 +1650,7 @@ export interface operations {
             /** @description Конфликт с текущим состоянием */
             409: {
                 headers: {
-                    /** @description Текущая версия при VERSION_CONFLICT */
-                    ETag?: string;
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -1618,15 +1666,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Требуется If-Match */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["TooManyRequests"];
             /** @description Почта недоступна, изменение профиля откатывается */
             503: {
@@ -1873,7 +1913,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -1936,7 +1980,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -1975,9 +2023,19 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag из ответа на чтение цели — признак версии. При несовпадении → `409 VERSION_CONFLICT` */
+                /**
+                 * @description ETag из последнего чтения цели — сильный валидатор версии (`"3"`, допускается `W/"3"`).
+                 *     Для `PATCH /goals/{goal_id}` обязателен, если цель не в статусе `draft`: условная
+                 *     обязательность проверяется сервером. Без заголовка у активной или завершённой цели →
+                 *     `428 PRECONDITION_REQUIRED`, устаревшая версия → `409 VERSION_CONFLICT` с актуальным `ETag`.
+                 *     `*` не поддерживается и трактуется как отсутствие заголовка.
+                 */
                 "If-Match"?: components["parameters"]["IfMatch"];
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -2007,6 +2065,7 @@ export interface operations {
             /** @description Конфликт с текущим состоянием */
             409: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -2022,13 +2081,18 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            428: components["responses"]["PreconditionRequired"];
         };
     };
     goalsStatusUpdate: {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -2045,6 +2109,7 @@ export interface operations {
             /** @description Статус изменён */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -2122,7 +2187,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -2161,7 +2230,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -2187,7 +2260,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -2219,7 +2296,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -2346,7 +2427,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -2383,7 +2468,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Повтор с тем же ключом возвращает результат первого запроса и не создаёт вторую запись */
+                /**
+                 * @description Повтор с тем же ключом после успешного ответа (2xx) возвращает сохранённый результат и не
+                 *     создаёт вторую запись. Тот же ключ с другим телом или `If-Match` → `409 IDEMPOTENCY_CONFLICT`.
+                 *     Ошибки 4xx/5xx не сохраняются.
+                 */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;

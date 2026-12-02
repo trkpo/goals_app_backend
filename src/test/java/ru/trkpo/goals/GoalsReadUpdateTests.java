@@ -131,6 +131,17 @@ class GoalsReadUpdateTests {
   }
 
   @Test
+  void patchActiveGoalWithoutIfMatchRequiresPrecondition() throws Exception {
+    mvc.perform(
+            patch(GOALS + "/{id}", activeGoalId)
+                .header(HttpHeaders.AUTHORIZATION, auth())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Without version\"}"))
+        .andExpect(status().is(428))
+        .andExpect(jsonPath("$.code").value("PRECONDITION_REQUIRED"));
+  }
+
+  @Test
   void patchActiveGoalRejectsGoalText() throws Exception {
     mvc.perform(
             patch(GOALS + "/{id}", activeGoalId)
