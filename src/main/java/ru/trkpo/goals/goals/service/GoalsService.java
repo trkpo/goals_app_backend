@@ -19,6 +19,7 @@ import ru.trkpo.goals.goals.domain.GoalReflection;
 import ru.trkpo.goals.goals.domain.GoalUpdate;
 import ru.trkpo.goals.goals.domain.GoalView;
 import ru.trkpo.goals.goals.persistence.GoalStore;
+import ru.trkpo.goals.notifications.service.NotificationService;
 
 @Service
 public class GoalsService {
@@ -30,11 +31,14 @@ public class GoalsService {
   private final GoalStore store;
   private final Clock clock;
   private final AuditLog audit;
+  private final NotificationService notifications;
 
-  public GoalsService(GoalStore store, Clock clock, AuditLog audit) {
+  public GoalsService(
+      GoalStore store, Clock clock, AuditLog audit, NotificationService notifications) {
     this.store = store;
     this.clock = clock;
     this.audit = audit;
+    this.notifications = notifications;
   }
 
   @Transactional
@@ -48,6 +52,7 @@ public class GoalsService {
         created.id(),
         AuditLog.Operation.CREATE,
         Map.of("status", created.status()));
+    notifications.syncGoalReminder(created.id());
     return created;
   }
 
@@ -142,6 +147,7 @@ public class GoalsService {
             goalId,
             AuditLog.Operation.UPDATE,
             Map.of("status", "active"));
+        notifications.syncGoalReminder(goalId);
       }
       case "active" -> {
         if (!"completed".equals(targetStatus)) {

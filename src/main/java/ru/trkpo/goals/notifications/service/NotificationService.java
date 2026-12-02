@@ -38,6 +38,14 @@ public class NotificationService {
         userId, emailDuplicateEnabled, defaultRemindAfterDays, Instant.now(clock));
   }
 
+  /** Создаёт напоминание по умолчанию и рассчитывает срок для активной цели. */
+  @Transactional
+  public void syncGoalReminder(UUID goalId) {
+    Instant now = Instant.now(clock);
+    store.ensureReminder(goalId, now);
+    store.scheduleReminder(goalId, now);
+  }
+
   @Transactional
   public GoalReminder setActivity(
       UUID userId, UUID goalId, boolean enabled, @Nullable Integer remindAfterDays) {
