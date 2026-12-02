@@ -15,10 +15,13 @@ public class FeedPublicationService {
 
   private final FeedPublicationStore store;
   private final Clock clock;
+  private final FeedChangeNotifier feedChanges;
 
-  public FeedPublicationService(FeedPublicationStore store, Clock clock) {
+  public FeedPublicationService(
+      FeedPublicationStore store, Clock clock, FeedChangeNotifier feedChanges) {
     this.store = store;
     this.clock = clock;
+    this.feedChanges = feedChanges;
   }
 
   @Transactional
@@ -36,7 +39,9 @@ public class FeedPublicationService {
       throw new ApiException(ErrorCode.ALREADY_PUBLISHED);
     }
 
-    return store.insert(goalId, userId, Instant.now(clock), goal.expectedResult());
+    var publication = store.insert(goalId, userId, Instant.now(clock), goal.expectedResult());
+    feedChanges.changedAfterCommit();
+    return publication;
   }
 
   @Transactional
@@ -47,6 +52,7 @@ public class FeedPublicationService {
             .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
     store.updateVisibility(publicationId, visibility, Instant.now(clock));
+    feedChanges.changedAfterCommit();
     return new FeedPublication(
         publication.id(), publication.goalId(), visibility, publication.expectedResult());
   }
@@ -59,5 +65,6 @@ public class FeedPublicationService {
 
     store.insertDeletionSignal(publicationId);
     store.delete(publicationId);
+    feedChanges.changedAfterCommit();
   }
 }
