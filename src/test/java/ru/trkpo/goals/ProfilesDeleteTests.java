@@ -233,6 +233,12 @@ class ProfilesDeleteTests {
 
   @Test
   void repeatedDeleteWithKeyReplaysAcceptedResponse() throws Exception {
+    UUID sessionId =
+        db.sql("select id from identity.sessions where user_id = :id")
+            .param("id", userId)
+            .query(UUID.class)
+            .single();
+    token = tokens.issue(userId, sessionId).value();
     MvcResult first =
         mvc.perform(
                 deleteAccount("{\"confirm\":true}").header("Idempotency-Key", "delete-account-1"))

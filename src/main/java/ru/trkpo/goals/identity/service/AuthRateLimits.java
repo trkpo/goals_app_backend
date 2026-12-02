@@ -20,6 +20,7 @@ public class AuthRateLimits {
 
   public enum CodePurpose {
     EMAIL_CONFIRMATION,
+    PROFILE_EMAIL_CHANGE,
     PASSWORD_RECOVERY
   }
 

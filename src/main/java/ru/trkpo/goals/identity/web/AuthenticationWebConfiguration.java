@@ -72,7 +72,10 @@ public class AuthenticationWebConfiguration {
         }
         AccessTokens.Claims claims =
             tokens.authenticateClaims(authorization.substring(BEARER.length()));
-        sessions.requireActive(claims.userId(), claims.sessionId());
+        // Account deletion checks the session on writes, after any idempotent replay.
+        if (!method.equals("DELETE") || !route.equals("/api/v1/profiles/me")) {
+          sessions.requireActive(claims.userId(), claims.sessionId());
+        }
         request.setAttribute(AUTHENTICATED_USER, claims.userId());
         request.setAttribute(AUTHENTICATED_SESSION, claims.sessionId());
         return true;

@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ru.trkpo.goals.common.error.ApiException;
 import ru.trkpo.goals.common.error.ErrorCode;
 import ru.trkpo.goals.common.idempotency.Idempotency;
+import ru.trkpo.goals.identity.service.Sessions;
 import ru.trkpo.goals.identity.web.AuthenticationWebConfiguration;
 import ru.trkpo.goals.profiles.domain.AccountDeletion;
 import ru.trkpo.goals.profiles.domain.PublicProfile;
@@ -31,16 +32,23 @@ class ProfilesController {
   private final ProfilesService profiles;
   private final Idempotency idempotency;
   private final JsonMapper json;
+  private final Sessions sessions;
 
-  ProfilesController(ProfilesService profiles, Idempotency idempotency, JsonMapper json) {
+  ProfilesController(
+      ProfilesService profiles, Idempotency idempotency, JsonMapper json, Sessions sessions) {
     this.profiles = profiles;
     this.idempotency = idempotency;
     this.json = json;
+    this.sessions = sessions;
   }
 
   @DeleteMapping("/me")
   ResponseEntity<byte[]> deleteMe(
       @RequestAttribute(AuthenticationWebConfiguration.AUTHENTICATED_USER) UUID userId,
+      @RequestAttribute(
+              name = AuthenticationWebConfiguration.AUTHENTICATED_SESSION,
+              required = false)
+          UUID sessionId,
       @RequestBody(required = false) byte[] body,
       HttpServletRequest request) {
     return idempotency.executeHttp(
@@ -49,6 +57,7 @@ class ProfilesController {
         "/api/v1/profiles/me",
         body,
         () -> {
+          sessions.requireActive(userId, sessionId);
           validateDelete(readDelete(body));
           var deletion = profiles.deleteAccount(userId);
           return ResponseEntity.accepted().body(DeleteAccountResponse.from(deletion));
