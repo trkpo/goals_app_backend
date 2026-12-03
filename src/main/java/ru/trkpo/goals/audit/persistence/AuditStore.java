@@ -77,16 +77,15 @@ public class AuditStore {
     for (var param : params) {
       spec = spec.param(param.name(), param.value());
     }
-    return spec.query(
-            (rs, row) ->
-                new AuditEvent(
-                    rs.getObject("id", UUID.class),
-                    rs.getString("entity_type"),
-                    rs.getObject("entity_id", UUID.class),
-                    rs.getString("operation"),
-                    rs.getObject("user_id", UUID.class),
-                    rs.getObject("occurred_at", OffsetDateTime.class).toInstant(),
-                    json.readValue(rs.getString("payload"), PAYLOAD)))
+    return spec.query((rs, row) ->
+            new AuditEvent(
+                rs.getObject("id", UUID.class),
+                rs.getString("entity_type"),
+                rs.getObject("entity_id", UUID.class),
+                rs.getString("operation"),
+                rs.getObject("user_id", UUID.class),
+                rs.getObject("occurred_at", OffsetDateTime.class).toInstant(),
+                json.readValue(rs.getString("payload"), PAYLOAD)))
         .list();
   }
 

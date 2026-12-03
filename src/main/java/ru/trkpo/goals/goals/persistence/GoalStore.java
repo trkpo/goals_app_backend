@@ -58,10 +58,9 @@ public class GoalStore {
             """)
         .param("goalId", goalId)
         .param("userId", userId)
-        .query(
-            (rs, row) ->
-                new LockedGoal(
-                    rs.getObject("id", UUID.class), rs.getString("status"), rs.getLong("version")))
+        .query((rs, row) ->
+            new LockedGoal(
+                rs.getObject("id", UUID.class), rs.getString("status"), rs.getLong("version")))
         .optional();
   }
 
@@ -197,15 +196,14 @@ public class GoalStore {
         .param("expectedResult", goal.expectedResult())
         .param("status", goal.publish() ? "active" : "draft")
         .param("plannedEndAt", OffsetDateTime.ofInstant(goal.plannedEndAt(), ZoneOffset.UTC))
-        .query(
-            (rs, row) ->
-                new CreatedGoal(
-                    rs.getObject("id", UUID.class),
-                    rs.getString("status"),
-                    toInstant(rs.getObject("created_at", OffsetDateTime.class)),
-                    toInstant(rs.getObject("planned_end_at", OffsetDateTime.class)),
-                    rs.getString("expected_result"),
-                    rs.getLong("version")))
+        .query((rs, row) ->
+            new CreatedGoal(
+                rs.getObject("id", UUID.class),
+                rs.getString("status"),
+                toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+                toInstant(rs.getObject("planned_end_at", OffsetDateTime.class)),
+                rs.getString("expected_result"),
+                rs.getLong("version")))
         .single();
   }
 

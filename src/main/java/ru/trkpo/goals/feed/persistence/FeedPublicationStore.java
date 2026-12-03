@@ -31,13 +31,12 @@ public class FeedPublicationStore {
             """)
         .param("goalId", goalId)
         .param("userId", userId)
-        .query(
-            (rs, row) ->
-                new LockedGoal(
-                    rs.getObject("id", UUID.class),
-                    rs.getString("status"),
-                    rs.getString("expected_result"),
-                    rs.getBoolean("has_reflection")))
+        .query((rs, row) ->
+            new LockedGoal(
+                rs.getObject("id", UUID.class),
+                rs.getString("status"),
+                rs.getString("expected_result"),
+                rs.getBoolean("has_reflection")))
         .optional();
   }
 
@@ -50,13 +49,12 @@ public class FeedPublicationStore {
             where p.goal_id = :goalId
             """)
         .param("goalId", goalId)
-        .query(
-            (rs, row) ->
-                new FeedPublication(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("goal_id", UUID.class),
-                    rs.getString("status"),
-                    rs.getString("expected_result")))
+        .query((rs, row) ->
+            new FeedPublication(
+                rs.getObject("id", UUID.class),
+                rs.getObject("goal_id", UUID.class),
+                rs.getString("status"),
+                rs.getString("expected_result")))
         .optional();
   }
 
@@ -92,13 +90,12 @@ public class FeedPublicationStore {
             """)
         .param("publicationId", publicationId)
         .param("userId", userId)
-        .query(
-            (rs, row) ->
-                new FeedPublication(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("goal_id", UUID.class),
-                    rs.getString("status"),
-                    rs.getString("expected_result")))
+        .query((rs, row) ->
+            new FeedPublication(
+                rs.getObject("id", UUID.class),
+                rs.getObject("goal_id", UUID.class),
+                rs.getString("status"),
+                rs.getString("expected_result")))
         .optional();
   }
 

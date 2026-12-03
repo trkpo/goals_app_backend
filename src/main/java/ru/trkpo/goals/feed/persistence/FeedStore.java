@@ -77,9 +77,9 @@ public class FeedStore {
 
     sql.append(
         """
-            group by p.id, p.published_at, u.id, pr.nickname, pr.avatar_id,
-                     g.title, g.expected_result, r.fact_text, r.result, r.self_score
-            """);
+        group by p.id, p.published_at, u.id, pr.nickname, pr.avatar_id,
+                 g.title, g.expected_result, r.fact_text, r.result, r.self_score
+        """);
 
     if (cursor != null && popular) {
       sql.append(
@@ -117,23 +117,22 @@ public class FeedStore {
 
     return db.sql(sql.toString())
         .params(params)
-        .query(
-            (rs, row) ->
-                new FeedItem(
-                    rs.getObject("publication_id", UUID.class),
-                    new FeedAuthor(
-                        rs.getObject("author_id", UUID.class),
-                        rs.getString("nickname"),
-                        rs.getString("avatar_id")),
-                    toInstant(rs.getObject("published_at", OffsetDateTime.class)),
-                    rs.getString("title"),
-                    rs.getString("fact_text"),
-                    rs.getString("expected_result"),
-                    rs.getString("result"),
-                    rs.getInt("self_score"),
-                    new FeedReactions(rs.getLong("support_count"), rs.getLong("energy_count")),
-                    rs.getLong("reactions_total"),
-                    rs.getString("my_reaction")))
+        .query((rs, row) ->
+            new FeedItem(
+                rs.getObject("publication_id", UUID.class),
+                new FeedAuthor(
+                    rs.getObject("author_id", UUID.class),
+                    rs.getString("nickname"),
+                    rs.getString("avatar_id")),
+                toInstant(rs.getObject("published_at", OffsetDateTime.class)),
+                rs.getString("title"),
+                rs.getString("fact_text"),
+                rs.getString("expected_result"),
+                rs.getString("result"),
+                rs.getInt("self_score"),
+                new FeedReactions(rs.getLong("support_count"), rs.getLong("energy_count")),
+                rs.getLong("reactions_total"),
+                rs.getString("my_reaction")))
         .list();
   }
 

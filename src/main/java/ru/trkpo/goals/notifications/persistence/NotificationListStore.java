@@ -48,14 +48,13 @@ public class NotificationListStore {
                   OffsetDateTime.ofInstant(cursor.scheduledAt(), java.time.ZoneOffset.UTC))
               .param("cursorId", cursor.id());
     }
-    return spec.query(
-            (rs, row) ->
-                new NotificationItem(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("goal_id", UUID.class),
-                    rs.getObject("scheduled_at", OffsetDateTime.class).toInstant(),
-                    toInstant(rs.getObject("delivered_at", OffsetDateTime.class)),
-                    rs.getString("email_status")))
+    return spec.query((rs, row) ->
+            new NotificationItem(
+                rs.getObject("id", UUID.class),
+                rs.getObject("goal_id", UUID.class),
+                rs.getObject("scheduled_at", OffsetDateTime.class).toInstant(),
+                toInstant(rs.getObject("delivered_at", OffsetDateTime.class)),
+                rs.getString("email_status")))
         .list();
   }
 

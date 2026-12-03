@@ -108,13 +108,12 @@ public class Idempotency {
                   and idempotency_key = :key and expires_at > clock_timestamp()
                 """,
                 scope)
-            .query(
-                (rs, row) ->
-                    new SavedResult(
-                        rs.getBytes("request_hash"),
-                        rs.getInt("response_status"),
-                        rs.getString("response_headers"),
-                        rs.getBytes("response_body")))
+            .query((rs, row) ->
+                new SavedResult(
+                    rs.getBytes("request_hash"),
+                    rs.getInt("response_status"),
+                    rs.getString("response_headers"),
+                    rs.getBytes("response_body")))
             .optional();
     if (cached.isPresent()) {
       return replay(cached.get(), hash);

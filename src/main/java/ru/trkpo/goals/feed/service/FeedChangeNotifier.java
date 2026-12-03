@@ -27,11 +27,10 @@ public class FeedChangeNotifier {
   void add(SseEmitter emitter) {
     emitters.add(emitter);
     emitter.onCompletion(() -> emitters.remove(emitter));
-    emitter.onTimeout(
-        () -> {
-          emitters.remove(emitter);
-          emitter.complete();
-        });
+    emitter.onTimeout(() -> {
+      emitters.remove(emitter);
+      emitter.complete();
+    });
     emitter.onError(exception -> emitters.remove(emitter));
   }
 

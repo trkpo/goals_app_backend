@@ -38,11 +38,9 @@ public class NotificationStore {
             where user_id = :userId
             """)
         .param("userId", userId)
-        .query(
-            (rs, row) ->
-                new NotificationSettings(
-                    rs.getBoolean("email_duplicate_enabled"),
-                    rs.getInt("default_remind_after_days")))
+        .query((rs, row) ->
+            new NotificationSettings(
+                rs.getBoolean("email_duplicate_enabled"), rs.getInt("default_remind_after_days")))
         .single();
   }
 

@@ -37,15 +37,14 @@ public class NotificationDeliveryStore {
             for update of r skip locked
             """)
         .param("limit", limit)
-        .query(
-            (rs, row) ->
-                new DueReminder(
-                    rs.getObject("goal_id", UUID.class),
-                    rs.getObject("user_id", UUID.class),
-                    rs.getObject("scheduled_at", OffsetDateTime.class).toInstant(),
-                    rs.getString("title"),
-                    rs.getString("email"),
-                    rs.getBoolean("email_duplicate_enabled")))
+        .query((rs, row) ->
+            new DueReminder(
+                rs.getObject("goal_id", UUID.class),
+                rs.getObject("user_id", UUID.class),
+                rs.getObject("scheduled_at", OffsetDateTime.class).toInstant(),
+                rs.getString("title"),
+                rs.getString("email"),
+                rs.getBoolean("email_duplicate_enabled")))
         .list();
   }
 

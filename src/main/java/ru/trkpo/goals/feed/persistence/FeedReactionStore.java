@@ -82,13 +82,12 @@ public class FeedReactionStore {
             """)
         .param("publicationId", publicationId)
         .param("userId", userId)
-        .query(
-            (rs, row) ->
-                new ReactionState(
-                    publicationId,
-                    rs.getString("my_reaction"),
-                    new ReactionCounts(rs.getLong("support_count"), rs.getLong("energy_count")),
-                    rs.getLong("reactions_total")))
+        .query((rs, row) ->
+            new ReactionState(
+                publicationId,
+                rs.getString("my_reaction"),
+                new ReactionCounts(rs.getLong("support_count"), rs.getLong("energy_count")),
+                rs.getLong("reactions_total")))
         .single();
   }
 }
