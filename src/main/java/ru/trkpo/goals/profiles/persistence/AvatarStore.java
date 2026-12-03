@@ -21,9 +21,8 @@ public class AvatarStore {
             from profiles.avatars
             order by avatar_id
             """)
-        .query(
-            (rs, row) ->
-                new Avatar(rs.getString("avatar_id"), rs.getString("url"), rs.getLong("version")))
+        .query((rs, row) ->
+            new Avatar(rs.getString("avatar_id"), rs.getString("url"), rs.getLong("version")))
         .list();
   }
 }

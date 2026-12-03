@@ -61,17 +61,15 @@ class IdempotencyTests {
 
     try (var pool = Executors.newFixedThreadPool(2)) {
       var first =
-          pool.submit(
-              () -> {
-                start.await();
-                return idempotency.execute(actor, "POST", path, "create", body, create);
-              });
+          pool.submit(() -> {
+            start.await();
+            return idempotency.execute(actor, "POST", path, "create", body, create);
+          });
       var second =
-          pool.submit(
-              () -> {
-                start.await();
-                return idempotency.execute(actor, "POST", path, "create", body, create);
-              });
+          pool.submit(() -> {
+            start.await();
+            return idempotency.execute(actor, "POST", path, "create", body, create);
+          });
       start.countDown();
       var response = first.get(10, TimeUnit.SECONDS);
       var replay = second.get(10, TimeUnit.SECONDS);
@@ -129,18 +127,17 @@ class IdempotencyTests {
     String actor = UUID.randomUUID().toString();
     String email = actor + "@example.com";
     String path = "/api/v1/test/users";
-    assertThatThrownBy(
-            () ->
-                idempotency.execute(
-                    actor,
-                    "POST",
-                    path,
-                    "retry",
-                    new byte[0],
-                    () -> {
-                      createUser(email);
-                      throw new ApiException(ErrorCode.INVALID_REQUEST);
-                    }))
+    assertThatThrownBy(() ->
+            idempotency.execute(
+                actor,
+                "POST",
+                path,
+                "retry",
+                new byte[0],
+                () -> {
+                  createUser(email);
+                  throw new ApiException(ErrorCode.INVALID_REQUEST);
+                }))
         .isInstanceOf(ApiException.class);
 
     var retry =
@@ -188,17 +185,16 @@ class IdempotencyTests {
   @Test
   void invalidKeysAreRejectedBeforeMutation() {
     for (String key : new String[] {"", " ", "a".repeat(256)}) {
-      assertThatThrownBy(
-              () ->
-                  idempotency.execute(
-                      UUID.randomUUID().toString(),
-                      "POST",
-                      "/test/users",
-                      key,
-                      null,
-                      () -> {
-                        throw new AssertionError("Mutation must not run");
-                      }))
+      assertThatThrownBy(() ->
+              idempotency.execute(
+                  UUID.randomUUID().toString(),
+                  "POST",
+                  "/test/users",
+                  key,
+                  null,
+                  () -> {
+                    throw new AssertionError("Mutation must not run");
+                  }))
           .isInstanceOfSatisfying(
               ApiException.class,
               failure -> assertThat(failure.code()).isEqualTo(ErrorCode.INVALID_REQUEST));
@@ -216,16 +212,15 @@ class IdempotencyTests {
     request.removeHeader(HttpHeaders.IF_MATCH);
     request.addHeader(HttpHeaders.IF_MATCH, "\"2\"");
 
-    assertThatThrownBy(
-            () ->
-                idempotency.executeHttp(
-                    actor,
-                    request,
-                    request.getRequestURI(),
-                    null,
-                    () -> {
-                      throw new AssertionError("Mutation must not run");
-                    }))
+    assertThatThrownBy(() ->
+            idempotency.executeHttp(
+                actor,
+                request,
+                request.getRequestURI(),
+                null,
+                () -> {
+                  throw new AssertionError("Mutation must not run");
+                }))
         .isInstanceOfSatisfying(
             ApiException.class,
             failure -> assertThat(failure.code()).isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));

@@ -50,9 +50,9 @@ class OwnProfileTests {
     email = userId + "@example.com";
     db.sql(
             """
-        insert into identity.users (id, email, password_hash, email_confirmed_at)
-        values (:id, :email, 'test-hash', now())
-        """)
+            insert into identity.users (id, email, password_hash, email_confirmed_at)
+            values (:id, :email, 'test-hash', now())
+            """)
         .param("id", userId)
         .param("email", email)
         .update();
@@ -158,19 +158,19 @@ class OwnProfileTests {
     UUID goal =
         db.sql(
                 """
-        insert into goals.goals (user_id, title, goal_text, path_text, expected_result,
-                                 status, planned_end_at, completed_at)
-        values (:user, 'Title', 'Goal', 'Path', 'Result', 'completed', now(), now())
-        returning id
-        """)
+                insert into goals.goals (user_id, title, goal_text, path_text, expected_result,
+                                         status, planned_end_at, completed_at)
+                values (:user, 'Title', 'Goal', 'Path', 'Result', 'completed', now(), now())
+                returning id
+                """)
             .param("user", userId)
             .query(UUID.class)
             .single();
     db.sql(
             """
-        insert into goals.reflections (goal_id, result, self_score)
-        values (:id, 'came_true', :score)
-        """)
+            insert into goals.reflections (goal_id, result, self_score)
+            values (:id, 'came_true', :score)
+            """)
         .param("id", goal)
         .param("score", score)
         .update();

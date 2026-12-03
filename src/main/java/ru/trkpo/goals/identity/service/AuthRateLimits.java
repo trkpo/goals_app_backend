@@ -84,12 +84,11 @@ public class AuthRateLimits {
             .param("offset", limit - 1)
             .query(OffsetDateTime.class)
             .optional();
-    expirations.ifPresent(
-        expires -> {
-          var remaining = java.time.Duration.between(now, expires);
-          long seconds = remaining.toSeconds() + (remaining.getNano() == 0 ? 0 : 1);
-          throw new RateLimitException(seconds, limitMessage);
-        });
+    expirations.ifPresent(expires -> {
+      var remaining = java.time.Duration.between(now, expires);
+      long seconds = remaining.toSeconds() + (remaining.getNano() == 0 ? 0 : 1);
+      throw new RateLimitException(seconds, limitMessage);
+    });
   }
 
   private void record(String bucket, String subject, int seconds) {

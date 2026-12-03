@@ -140,10 +140,8 @@ class AuthenticationTests {
       for (int attempt = 0; attempt < 3; attempt++) {
         rateLimits.recordCodeVerification(purpose, email);
       }
-      assertThatThrownBy(
-              () ->
-                  rateLimits.recordCodeVerification(
-                      purpose, email.toUpperCase(java.util.Locale.ROOT)))
+      assertThatThrownBy(() ->
+              rateLimits.recordCodeVerification(purpose, email.toUpperCase(java.util.Locale.ROOT)))
           .isInstanceOfSatisfying(
               RateLimitException.class,
               error -> assertThat(error.retryAfterSeconds()).isBetween(1L, 60L));
@@ -160,11 +158,10 @@ class AuthenticationTests {
   void codeVerificationBudgetSurvivesCallerRollbackAndExpires() {
     var purpose = CodePurpose.EMAIL_CONFIRMATION;
     for (int attempt = 0; attempt < 3; attempt++) {
-      transactions.executeWithoutResult(
-          transaction -> {
-            rateLimits.recordCodeVerification(purpose, email);
-            transaction.setRollbackOnly();
-          });
+      transactions.executeWithoutResult(transaction -> {
+        rateLimits.recordCodeVerification(purpose, email);
+        transaction.setRollbackOnly();
+      });
     }
 
     assertThatThrownBy(() -> rateLimits.recordCodeVerification(purpose, email))

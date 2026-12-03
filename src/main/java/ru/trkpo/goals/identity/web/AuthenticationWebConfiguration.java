@@ -95,14 +95,14 @@ public class AuthenticationWebConfiguration {
 
       return switch (route) {
         case "/api/v1/identity/auth/register",
-                "/api/v1/identity/auth/login",
-                "/api/v1/identity/auth/refresh",
-                "/api/v1/identity/auth/logout",
-                "/api/v1/identity/email/confirm",
-                "/api/v1/identity/email/confirm/resend",
-                "/api/v1/identity/password/request",
-                "/api/v1/identity/password/verify",
-                "/api/v1/identity/password/reset" ->
+            "/api/v1/identity/auth/login",
+            "/api/v1/identity/auth/refresh",
+            "/api/v1/identity/auth/logout",
+            "/api/v1/identity/email/confirm",
+            "/api/v1/identity/email/confirm/resend",
+            "/api/v1/identity/password/request",
+            "/api/v1/identity/password/verify",
+            "/api/v1/identity/password/reset" ->
             true;
         default -> false;
       };

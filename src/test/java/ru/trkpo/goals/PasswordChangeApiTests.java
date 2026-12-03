@@ -201,8 +201,8 @@ class PasswordChangeApiTests {
 
   private static String body(String currentPassword, String newPassword) {
     return """
-        {"current_password":"%s","new_password":"%s"}
-        """
+    {"current_password":"%s","new_password":"%s"}
+    """
         .formatted(currentPassword, newPassword);
   }
 

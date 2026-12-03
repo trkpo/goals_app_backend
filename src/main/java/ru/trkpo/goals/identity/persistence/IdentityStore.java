@@ -57,12 +57,11 @@ public class IdentityStore {
             where lower(email) = lower(:email) and deleted_at is null
             """)
         .param("email", email)
-        .query(
-            (rs, row) ->
-                new EmailConfirmationTarget(
-                    rs.getObject("id", UUID.class),
-                    rs.getString("email"),
-                    rs.getObject("email_confirmed_at") != null))
+        .query((rs, row) ->
+            new EmailConfirmationTarget(
+                rs.getObject("id", UUID.class),
+                rs.getString("email"),
+                rs.getObject("email_confirmed_at") != null))
         .optional();
   }
 
@@ -75,9 +74,8 @@ public class IdentityStore {
             for update
             """)
         .param("userId", userId)
-        .query(
-            (rs, row) ->
-                new ConfirmationCode(rs.getObject("id", UUID.class), rs.getString("code_hash")))
+        .query((rs, row) ->
+            new ConfirmationCode(rs.getObject("id", UUID.class), rs.getString("code_hash")))
         .optional();
   }
 
@@ -228,10 +226,8 @@ public class IdentityStore {
             for update of s
             """)
         .param("hash", hash)
-        .query(
-            (rs, row) ->
-                new RefreshSession(
-                    rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class)))
+        .query((rs, row) ->
+            new RefreshSession(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class)))
         .optional();
   }
 

@@ -34,11 +34,10 @@ public class ProfileStore {
                       deleted_at + interval '24 hours' as feed_cleanup_deadline
             """)
         .param("userId", userId)
-        .query(
-            (rs, row) ->
-                new AccountDeletion(
-                    toInstant(rs.getObject("deleted_at", OffsetDateTime.class)),
-                    toInstant(rs.getObject("feed_cleanup_deadline", OffsetDateTime.class))))
+        .query((rs, row) ->
+            new AccountDeletion(
+                toInstant(rs.getObject("deleted_at", OffsetDateTime.class)),
+                toInstant(rs.getObject("feed_cleanup_deadline", OffsetDateTime.class))))
         .optional();
   }
 
@@ -117,15 +116,14 @@ public class ProfileStore {
             where p.user_id = :userId and u.deleted_at is null
             """)
         .param("userId", userId)
-        .query(
-            (rs, row) ->
-                new PublicProfile(
-                    rs.getObject("user_id", UUID.class),
-                    rs.getString("nickname"),
-                    rs.getString("avatar_id"),
-                    toInstant(rs.getObject("registered_at", OffsetDateTime.class)),
-                    rs.getInt("goals_created"),
-                    rs.getInt("results_published")))
+        .query((rs, row) ->
+            new PublicProfile(
+                rs.getObject("user_id", UUID.class),
+                rs.getString("nickname"),
+                rs.getString("avatar_id"),
+                toInstant(rs.getObject("registered_at", OffsetDateTime.class)),
+                rs.getInt("goals_created"),
+                rs.getInt("results_published")))
         .optional();
   }
 
@@ -144,18 +142,17 @@ public class ProfileStore {
             where p.user_id = :userId and u.deleted_at is null
             """)
         .param("userId", userId)
-        .query(
-            (rs, row) ->
-                new OwnProfile(
-                    rs.getObject("user_id", UUID.class),
-                    rs.getString("nickname"),
-                    rs.getString("email"),
-                    rs.getString("avatar_id"),
-                    rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                    rs.getInt("goals_created"),
-                    rs.getInt("results_published"),
-                    rs.getBigDecimal("average_self_score"),
-                    rs.getLong("version")))
+        .query((rs, row) ->
+            new OwnProfile(
+                rs.getObject("user_id", UUID.class),
+                rs.getString("nickname"),
+                rs.getString("email"),
+                rs.getString("avatar_id"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getInt("goals_created"),
+                rs.getInt("results_published"),
+                rs.getBigDecimal("average_self_score"),
+                rs.getLong("version")))
         .optional();
   }
 

@@ -293,11 +293,10 @@ class AuditDomainEventsTests {
         .param("userId", userId)
         .update();
 
-    assertThatThrownBy(
-            () ->
-                db.sql("update audit.events set operation = 'delete' where id = :id")
-                    .param("id", eventId)
-                    .update())
+    assertThatThrownBy(() ->
+            db.sql("update audit.events set operation = 'delete' where id = :id")
+                .param("id", eventId)
+                .update())
         .hasMessageContaining("append-only");
     assertThatThrownBy(
             () -> db.sql("delete from audit.events where id = :id").param("id", eventId).update())

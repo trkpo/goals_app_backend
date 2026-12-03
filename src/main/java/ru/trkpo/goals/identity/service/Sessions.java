@@ -68,11 +68,10 @@ public class Sessions {
         store
             .findCredentials(email)
             .filter(found -> found.identity().emailConfirmed())
-            .orElseThrow(
-                () -> {
-                  rateLimits.recordFailedLogin(email);
-                  return new ApiException(ErrorCode.USER_NOT_FOUND, "email");
-                });
+            .orElseThrow(() -> {
+              rateLimits.recordFailedLogin(email);
+              return new ApiException(ErrorCode.USER_NOT_FOUND, "email");
+            });
 
     // BCrypt uses at most 72 UTF-8 bytes. Avoid truncation and reject oversized input.
     if (password.getBytes(StandardCharsets.UTF_8).length > 72
